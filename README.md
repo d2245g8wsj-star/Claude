@@ -224,9 +224,6 @@ clip, showing how much level the bass loses:
 | 12 dB, TP Safe on | −5.30 dB | −4.75 dB | −4.72 dB |
 | 12 dB, TP Safe off | −5.29 dB | −0.70 dB | −0.05 dB |
 
-The clip meter says `SC AT CEILING` when the sidechain is being limited by the
-ceiling clamp, so the trade is visible rather than something to discover.
-
 ### Converter
 
 | Control | What it does |
@@ -410,9 +407,12 @@ src/PluginProcessor.*   parameters, gain staging, oversampling, the audio chain
 src/dsp/ClipEnvelope.h  how long the clipper has been working, which drives Adapt
 src/dsp/HarmonicStage.h the band limited harmonic generator
 src/dsp/LowSplit.h      the sidechain low pass
-src/PluginEditor.*      the panel: bakelite knobs, LED ladders, lit keys, the display
+src/PluginEditor.*      the panel: the rendered plates, the pointers, LED meter, keys and figures
+src/gui/Layout.h        where everything sits, written by art/layout.py
 src/gui/Panel.*         the two live views in the display: waveform and transfer curve
 shared/indiewave/       the range's shared panel parts and the session checks
+resources/panel/        the panel with its lamps out and lit, and the font of the figures
+art/                    the Blender scene those come from
 resources/gui/          the rendered plate of the panel before 0.10 (no longer compiled in)
 src/PluginEditor.*      layout, scaled as a whole from one design size
 tests/Tests.cpp         the offline checks

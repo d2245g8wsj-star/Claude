@@ -16,6 +16,7 @@
 #include "dsp/Quantizer.h"
 #include "dsp/ClipEnvelope.h"
 #include "dsp/Loudness.h"
+#include "dsp/TruePeak.h"
 
 #include <cmath>
 #include <iostream>
@@ -1260,6 +1261,36 @@ void testStateRoundTrip()
     std::cout << "  parameters restored from a saved session" << std::endl;
 }
 
+void testTruePeak()
+{
+    section ("True peak");
+
+    // A quarter of the sample rate, caught 45 degrees off its crests: every
+    // sample reads 3 dB under a peak that is really at 0 dB.
+    const auto read = [] (double cycles, double phase)
+    {
+        crest::TruePeak meter;
+        std::vector<float> wave (4800);
+
+        for (size_t n = 0; n < wave.size(); ++n)
+            wave[n] = (float) std::sin (juce::MathConstants<double>::twoPi * cycles * (double) n + phase);
+
+        meter.process (wave.data(), 480);       // the start is a step, which rings
+        return juce::Decibels::gainToDecibels (meter.process (wave.data() + 480, 4320));
+    };
+
+    check (std::abs (read (0.25, juce::MathConstants<double>::pi / 4.0)) < 0.1f, "the peak between samples is found");
+    check (std::abs (read (0.25, 0.0)) < 0.1f, "a peak on a sample reads as it is");
+    check (std::abs (read (997.0 / 48000.0, 0.3)) < 0.05f, "a 1 kHz tone at 0 dB reads 0 dB");
+
+    // BS.1770 allows 0.4 dB under and 0.2 over, up to 20 kHz.
+    for (double hz : { 5000.0, 10000.0, 15000.0, 19000.0 })
+    {
+        const auto db = read (hz / 48000.0, 0.7);
+        check (db > -0.6f && db < 0.2f, juce::String (hz, 0) + " Hz at 0 dB reads " + juce::String (db, 2));
+    }
+}
+
 } // namespace
 
 int main()
@@ -1278,6 +1309,7 @@ int main()
     testHarmonics();
     testSidechain();
     testBypassAndDelta();
+    testTruePeak();
     testStabilityAcrossConfigurations();
     testStateRoundTrip();
 

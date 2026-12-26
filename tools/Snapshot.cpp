@@ -75,14 +75,23 @@ int main (int argc, char* argv[])
             juce::AudioBuffer<float> buffer (2, 512);
             juce::MidiBuffer midi;
 
-            // A third of a second of audio per frame keeps the meters fed.
-            for (int block = 0; block < 3; ++block)
+            // Two bars' worth of history on the first frame, for the waveform,
+            // and then three blocks a frame to keep the meters fed.
+            for (int block = position == 0 ? 240 : 3; --block >= 0;)
             {
                 for (int ch = 0; ch < 2; ++ch)
                     for (int n = 0; n < buffer.getNumSamples(); ++n)
-                        buffer.setSample (ch, n, 0.62f * (float) std::sin (
-                            juce::MathConstants<double>::twoPi * 110.0
-                            * (double) (position + n) / 48000.0));
+                    {
+                        // A drum on every beat over a chord, a little apart in
+                        // the two channels.
+                        const auto t    = (double) (position + n) / 48000.0;
+                        const auto beat = std::fmod (t, 0.42);
+                        const auto wave = [t] (double hz) { return std::sin (juce::MathConstants<double>::twoPi * hz * t); };
+
+                        buffer.setSample (ch, n, (float) (
+                            0.62 * std::exp (-beat * 9.0) * std::sin (juce::MathConstants<double>::twoPi * (52.0 * beat + 5.0 * (1.0 - std::exp (-beat * 30.0))))
+                            + 0.09 * (wave (220.0) + wave (277.2) + wave (ch == 0 ? 329.6 : 331.0)) * (0.7 + 0.3 * wave (0.9))));
+                    }
 
                 processor.processBlock (buffer, midi);
                 position += buffer.getNumSamples();

@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), { chromium } = require('playwr
 const dir = __dirname, L = JSON.parse(fs.readFileSync(path.join(dir, 'layout.json')));
 const font = fs.readFileSync(path.join(dir, 'fonts/Archivo.woff2')).toString('base64');
 
-function draw([L, layer, S]) {
+function draw([L, layer, S, live]) {
   const c = document.createElement('canvas'); c.width = L.W * S; c.height = L.H * S;
   const g = c.getContext('2d'); g.scale(S, S); g.fillStyle = '#000'; g.fillRect(0, 0, L.W, L.H);
   const text = (t, x, y, size, o = {}) => {
@@ -37,7 +37,7 @@ function draw([L, layer, S]) {
       for (const [a, t] of k.marks) {
         const wide = t.length > 3 || k.steps, [x, y] = at(k, r + (big ? 18 : 16) , a);
         if (k.steps) text(t, x + (a < 0 ? 6 : -6), y + (Math.abs(a) > 40 ? 4 : -2), 8, { ls: 0.8, align: a < 0 ? 'right' : 'left' });
-        else text(t, x + (wide ? (a < 0 ? -1 : 1) : 0), y + 1, big ? 9.5 : 7.8, { ls: 0.2 });
+        else text(t, x + (wide ? (a < 0 ? 5 : -4) : 0), y + 1, big ? 9.5 : 7.8, { ls: 0.2 });
       }
       text(k.name, k.x, k.y + k.r + (big ? 47 : k.steps ? 16 : 26), big ? 11 : 9, { ls: big ? 2.4 : 1.6, weight: 700 });
     }
@@ -68,18 +68,18 @@ function draw([L, layer, S]) {
       line(x, 230, x, 235, 1.2, { color: dim }); text(d + '', x, 243, 10, { color: dim });
     }
     // The ceiling, on the output rows.
-    const c0 = L.ceiling; g.fillStyle = '#fff'; g.beginPath(); g.moveTo(c0 - 5, 199.5); g.lineTo(c0 + 5, 199.5); g.lineTo(c0, 194.6); g.fill();
+    if (live) { const c0 = L.ceiling; g.fillStyle = '#fff'; g.beginPath(); g.moveTo(c0 - 5, 199.5); g.lineTo(c0 + 5, 199.5); g.lineTo(c0, 194.6); g.fill(); }
     // Figures.
     line(1284, 62, 1284, 246, 0.8, { color: dim, a: 0.6 });
     const fig = (name, v, right, y, size, color, unit) => { text(name, right, y, 9.5, { color: dim, align: 'right', ls: 1.4, weight: 700 });
       if (unit) text(unit, right - 104, y, 8.5, { color: dim, align: 'left', ls: 0.6 });
-      text(v, right, y + size * 0.66 + 3, size, { color, align: 'right', weight: 600, stretch: 'semi-expanded' }); };
+      if (live) text(v, right, y + size * 0.66 + 3, size, { color, align: 'right', weight: 600, stretch: 'semi-expanded' }); };
     fig('OUT', '−0.3', 1412, 72, 46, warm, 'dBTP'); fig('CLIP', '3.2', 1544, 72, 46, red, 'dB');
     line(1304, 141, 1544, 141, 0.8, { color: dim, a: 0.6 });
     text('LUFS', 1308, 156, 8.5, { color: dim, align: 'left', ls: 1 });
     fig('M', '−8.4', 1376, 156, 25, amber); fig('S', '−8.9', 1460, 156, 25, amber); fig('I', '−9.2', 1544, 156, 25, amber);
     line(1304, 212, 1544, 212, 0.8, { color: dim, a: 0.6 });
-    text('48.0 kHz', 1304, 230, 10, { color: dim, align: 'left', ls: 0.4 }); text('LATENCY 61', 1544, 230, 10, { color: dim, align: 'right', ls: 0.4 });
+    if (live) text('48.0 kHz', 1304, 230, 10, { color: dim, align: 'left', ls: 0.4 }); if (live) text('LATENCY 61', 1544, 230, 10, { color: dim, align: 'right', ls: 0.4 });
 
     // Waveform and transfer curve.
     const s = L.screen, pad = 14, wx = s.x + pad, wy = s.y + 34, ww = 232, wh = s.h - 34 - pad, my = wy + wh / 2;
@@ -88,6 +88,7 @@ function draw([L, layer, S]) {
     text('TRANSFER', tx, s.y + 18, 9, { color: warm, align: 'left', ls: 1.8, weight: 700 });
     for (let i = 0; i <= 8; i++) line(wx + ww * i / 8, wy, wx + ww * i / 8, wy + wh, 0.6, { color: dim, a: 0.22 });
     for (let i = 0; i <= 4; i++) line(wx, wy + wh * i / 4, wx + ww, wy + wh * i / 4, 0.6, { color: dim, a: 0.22 });
+    if (live) {
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const ceil = wh * 0.36, N = ww * 2;
     for (let i = 0; i < N; i++) {
@@ -101,8 +102,10 @@ function draw([L, layer, S]) {
     g.globalAlpha = 1;
     for (const k of [-1, 1]) line(wx, my + k * ceil, wx + ww, my + k * ceil, 1, { color: warm });
     line(wx, my, wx + ww, my, 0.6, { color: '#000', a: 0.6 });
+    }
     const th = tw, ty = wy + (wh - th) / 2;
     for (let i = 0; i <= 4; i++) { line(tx + tw * i / 4, ty, tx + tw * i / 4, ty + th, 0.6, { color: dim, a: 0.3 }); line(tx, ty + th * i / 4, tx + tw, ty + th * i / 4, 0.6, { color: dim, a: 0.3 }); }
+    if (!live) { document.body.replaceChildren(c); return c.toDataURL('image/png'); }
     g.setLineDash([2, 3]); line(tx, ty + th, tx + tw, ty, 1, { color: dim }); g.setLineDash([]);
     const f = x => 0.7 * Math.tanh(x / 0.7 + 0.5 * x * x * x), px = u => tx + tw * (u + 1) / 2, py = v => ty + th * (1 - v) / 2;
     g.strokeStyle = amber; g.lineWidth = 2.4; g.lineJoin = 'round'; g.beginPath();
@@ -118,8 +121,9 @@ function draw([L, layer, S]) {
   const b = await chromium.launch(), p = await b.newPage();
   await p.setContent(`<style>@font-face{font-family:Archivo;src:url(data:font/woff2;base64,${font});font-weight:100 900;font-stretch:62% 125%}</style><p style="font-family:Archivo">x`);
   await p.evaluate(() => document.fonts.ready);
-  for (const layer of ['ink', 'caps', 'light']) {
-    const url = await p.evaluate(draw, [L, layer, 4]);
+  // board.png is the light without anything the editor draws itself.
+  for (const layer of ['ink', 'caps', 'light', 'board']) {
+    const url = await p.evaluate(draw, [L, layer === 'board' ? 'light' : layer, 4, layer !== 'board']);
     fs.writeFileSync(path.join(dir, 'textures', layer + '.png'), Buffer.from(url.split(',')[1], 'base64'));
   }
   await b.close();

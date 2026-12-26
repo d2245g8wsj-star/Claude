@@ -12,6 +12,7 @@
 #include "dsp/Loudness.h"
 #include "dsp/WaveformTap.h"
 #include "dsp/Meters.h"
+#include "dsp/TruePeak.h"
 
 namespace crest
 {
@@ -122,6 +123,7 @@ private:
 
     void updateOversamplingLatency();
     void publishLoudness();
+    void pushOutputPeaks (const juce::AudioBuffer<float>&, int numChannels);
 
     /** Measures what a full up/down round trip does to the level, so switching
         oversampling factor does not also change the gain. */
@@ -180,6 +182,7 @@ private:
     juce::AudioBuffer<float> dryBuffer, waveformInput;
 
     LoudnessMeter processedLoudness;
+    std::array<TruePeak, 2> truePeak;
 
     bool dcBlockerActive { false };
     bool sidechainActive { false };

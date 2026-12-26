@@ -9,11 +9,6 @@ namespace
     constexpr int refreshHz = 30;
 }
 
-juce::Font plateFont (float height, bool bold)
-{
-    return juce::Font (juce::FontOptions (height, bold ? juce::Font::bold : juce::Font::plain));
-}
-
 // ---------------------------------------------------------------------------
 
 namespace
@@ -101,11 +96,6 @@ void Scope::paint (juce::Graphics& g)
     if (plot.isEmpty())
         return;
 
-    const auto ink   = onDark ? juce::Colours::white : panel::ink;
-    const auto amber = onDark ? juce::Colour (0xffffb46a) : panel::amber;
-
-    // The window and its grid are etched into the plate, so only the trace and
-    // the reading belong here.
     {
         juce::Path diagonal;
         diagonal.startNewSubPath (toPixels (-plotRange, -plotRange));
@@ -115,15 +105,15 @@ void Scope::paint (juce::Graphics& g)
         juce::Path dashed;
         juce::PathStrokeType (1.0f).createDashedStroke (dashed, diagonal, dashes, 2);
 
-        g.setColour (ink.withAlpha (0.22f));
+        g.setColour (dim.withAlpha (0.8f));
         g.fillPath (dashed);
     }
 
-    g.setColour (ink.withAlpha (0.20f));
+    g.setColour (dim.withAlpha (0.35f));
     g.strokePath (basePath, juce::PathStrokeType (1.0f, juce::PathStrokeType::curved));
 
     g.setColour (amber);
-    g.strokePath (curvePath, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved));
+    g.strokePath (curvePath, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved));
 
     if (drive > 0.001f)
     {
@@ -133,9 +123,9 @@ void Scope::paint (juce::Graphics& g)
                             toPixels (-x, shaper.process (-x)) })
         {
             g.setColour (amber.withAlpha (0.25f));
-            g.fillEllipse (juce::Rectangle<float> (10.0f, 10.0f).withCentre (point));
-            g.setColour (amber.darker (0.3f));
-            g.fillEllipse (juce::Rectangle<float> (3.6f, 3.6f).withCentre (point));
+            g.fillEllipse (juce::Rectangle<float> (13.0f, 13.0f).withCentre (point));
+            g.setColour (warm);
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (point));
         }
     }
 }
@@ -161,12 +151,6 @@ void Waveform::timerCallback()
 
 void Waveform::paint (juce::Graphics& g)
 {
-    if (! excluded.isEmpty())
-        g.excludeClipRegion (excluded);
-
-    const auto ink   = onDark ? juce::Colours::white : panel::ink;
-    const auto amber = onDark ? juce::Colour (0xffe08a44) : panel::amber;
-
     const auto bounds = getLocalBounds().toFloat();
     const auto centre = bounds.getCentreY();
 
@@ -177,7 +161,9 @@ void Waveform::paint (juce::Graphics& g)
 
     auto toY = [centre, scale] (float value) { return centre - value * scale; };
 
-    const auto columns = juce::jmin ((int) bounds.getWidth(), WaveformTap::capacity - 1);
+    // Two columns to a unit, a pixel each on a sharp screen.
+    constexpr float pitch = 0.5f;
+    const auto columns = juce::jmin (juce::roundToInt (bounds.getWidth() / pitch), WaveformTap::capacity - 1);
     const auto newest  = tap.getWriteIndex();
 
     juce::Path input, output;
@@ -186,7 +172,7 @@ void Waveform::paint (juce::Graphics& g)
     for (int i = 0; i < columns; ++i)
     {
         const auto column = tap.getColumn (newest - columns + i);
-        const auto x = bounds.getRight() - (float) (columns - i);
+        const auto x = bounds.getRight() - pitch * (float) (columns - i);
 
         if (! started)
         {
@@ -204,7 +190,7 @@ void Waveform::paint (juce::Graphics& g)
     for (int i = columns - 1; i >= 0; --i)
     {
         const auto column = tap.getColumn (newest - columns + i);
-        const auto x = bounds.getRight() - (float) (columns - i);
+        const auto x = bounds.getRight() - pitch * (float) (columns - i);
 
         input .lineTo (x, toY (column.inputMin));
         output.lineTo (x, toY (column.outputMin));
@@ -213,22 +199,22 @@ void Waveform::paint (juce::Graphics& g)
     input.closeSubPath();
     output.closeSubPath();
 
-    // The ceiling, so the eye has something to measure the tops against.
-    g.setColour (ink.withAlpha (0.22f));
-
-    for (auto level : { 1.0f, -1.0f })
-        g.drawHorizontalLine (juce::roundToInt (toY (level)), bounds.getX(), bounds.getRight());
-
-    // What the clipper was given, and then what it let through. The part of the
-    // pale shape still showing above the solid one is what it took away.
-    g.setColour (amber.withAlpha (0.30f));
+    // What the clipper was given, and then what it let through. The red still
+    // showing beyond the solid shape is what it took away.
+    g.setColour (red);
     g.fillPath (input);
 
-    g.setColour (amber.withAlpha (0.85f));
+    g.setColour (amber.withMultipliedBrightness (0.93f));
     g.fillPath (output);
 
-    g.setColour (ink.withAlpha (0.30f));
-    g.drawHorizontalLine (juce::roundToInt (centre), bounds.getX(), bounds.getRight());
+    g.setColour (juce::Colours::black.withAlpha (0.4f));
+    g.fillRect (bounds.getX(), centre - 0.4f, bounds.getWidth(), 0.8f);
+
+    // The ceiling, so the eye has something to measure the tops against.
+    g.setColour (warm);
+
+    for (auto level : { 1.0f, -1.0f })
+        g.fillRect (bounds.getX(), toY (level) - 0.5f, bounds.getWidth(), 1.0f);
 }
 
 } // namespace crest::panel

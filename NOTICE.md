@@ -15,6 +15,13 @@ This matters before you ship a binary:
 Check the terms that apply to the JUCE version you build against, at
 <https://juce.com/legal/juce-8-licence/>.
 
+## Archivo
+
+The lettering on Crest's panel is Archivo, by The Archivo Project Authors
+(<https://github.com/Omnibus-Type/Archivo>), under the SIL Open Font License
+1.1: see art/fonts/OFL-Archivo.txt. The plugin embeds a subset of it, renamed
+"Crest Figures", for the readings.
+
 ## VST
 
 VST is a trademark of Steinberg Media Technologies GmbH. Building and

@@ -112,6 +112,13 @@ separated by spaces. It deletes each release together with its tag.
 ## Changes
 
 ### Crest
+- **0.12.0** (test build, not released) - The gold panel: a rendered faceplate
+  with a wide LED meter for IN, OUT and CLIP, peak hold and a mark at the
+  ceiling, large figures for the true peak and the clipping, loudness beside
+  them, and the material that was clipped off shown in red in the waveform. The
+  OUT figure is a true peak now, read between the samples. The sound and the
+  parameters are those of 0.10.0, so sessions open as they were. (0.11.0 was a
+  test build of another panel and was dropped.)
 - **0.10.0** - New panel in the range's look: brushed aluminium, rack ears,
   bakelite knobs, the IndieWave mark with the name in the left margin, LED
   ladders for IN and OUT and a black display with the waveform and the

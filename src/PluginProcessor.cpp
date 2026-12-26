@@ -222,6 +222,8 @@ void CrestProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
 
     waveform.prepare (juce::jmax (16, juce::roundToInt (sampleRate * 0.0046)));
 
+    for (auto& t : truePeak) t.reset();
+
     processedLoudness  .prepare (sampleRate, static_cast<int> (numChannels));
 
     for (auto* s : { &preGain, &postGain, &makeupGain, &trimGain, &osCorrection })
@@ -368,8 +370,7 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             }
         }
 
-        for (int ch = 0; ch < numChannels; ++ch)
-            meters.outputPeak[ch].push (buffer.getMagnitude (ch, 0, numSamples));
+        pushOutputPeaks (buffer, numChannels);
 
         meters.reduction.push (0.0f);
 
@@ -685,8 +686,16 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     processedLoudness.process (buffer.getArrayOfReadPointers(), numChannels, numSamples);
     publishLoudness();
 
+    pushOutputPeaks (buffer, numChannels);
+}
+
+void CrestProcessor::pushOutputPeaks (const juce::AudioBuffer<float>& buffer, int numChannels)
+{
     for (int ch = 0; ch < numChannels; ++ch)
-        meters.outputPeak[ch].push (buffer.getMagnitude (ch, 0, numSamples));
+    {
+        meters.outputPeak[ch].push (buffer.getMagnitude (ch, 0, buffer.getNumSamples()));
+        meters.outputTruePeak.push (truePeak[static_cast<size_t> (ch)].process (buffer.getReadPointer (ch), buffer.getNumSamples()));
+    }
 }
 
 void CrestProcessor::publishLoudness()

@@ -1,6 +1,8 @@
 """
 Renders Crest's gold panel with Blender's Cycles.
-python scene.py <out.png> [--view front|hero|meter|knobs] [--width 3280] [--samples 160]
+python scene.py <out.png> [--view front|hero|meter|knobs] [--width 3280] [--samples 160] [--state mock|off|lit]
+`off` and `lit` are the editor's two plates: every lamp out, every lamp on, and
+without the pointers and readings, which the editor draws.
 One scene unit is 100 of the editor's units; the plate's face is z = 0.
 """
 import bpy, bmesh, json, math, os, sys
@@ -10,6 +12,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 L = json.load(open(os.path.join(HERE, "layout.json")))
 arg = lambda n, d: type(d)(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
 VIEW, WIDTH, SAMPLES = arg("--view", "front"), arg("--width", 3280), arg("--samples", 160)
+STATE = arg("--state", "mock")
+if STATE != "mock":
+    for s in L["segments"] + L["keys"]: s["on"] = STATE == "lit"
 W, H = L["W"] / 100, L["H"] / 100
 X = lambda x: x / 100 - W / 2
 Y = lambda y: H / 2 - y / 100
@@ -45,7 +50,7 @@ class Mat:
         m = self.node("ShaderNodeMapping", Location=(0.5, 0.5, 0), Scale=(1 / W, 1 / H, 0))
         i = self.node("ShaderNodeTexImage"); i.interpolation = "Cubic"; i.extension = "CLIP"
         i.image = bpy.data.images.load(os.path.join(HERE, "textures", file + ".png"), check_existing=True)
-        if file != "light": i.image.colorspace_settings.name = "Non-Color"
+        if file not in ("light", "board"): i.image.colorspace_settings.name = "Non-Color"
         self.link(g.outputs["Position"], m.inputs[0]); self.link(m.outputs[0], i.inputs[0])
         return i.outputs["Color"]
 
@@ -132,7 +137,7 @@ STEEL = simple("screw", (0.05, 0.048, 0.046), 0.9, 0.28)
 VOID = simple("void", (0.002, 0.002, 0.002), 0.0, 0.8)
 
 screen = Mat("screen").set(Base_Color=(0.0035, 0.0033, 0.0032, 1), Roughness=0.5)
-screen.link(screen.print("light"), screen.b.inputs["Emission Color"]); screen.set(Emission_Strength=0.95)
+screen.link(screen.print("light" if STATE == "mock" else "board"), screen.b.inputs["Emission Color"]); screen.set(Emission_Strength=0.95)
 
 glass = Mat("glass")
 clear = glass.node("ShaderNodeBsdfTransparent", Color=(0.93, 0.92, 0.90, 1)); shine = glass.node("ShaderNodeBsdfAnisotropic")
@@ -258,6 +263,7 @@ for k in L["knobs"]:
                (r * 0.955, 0.09, 1), (r * 0.865, h - 0.045, 1), (r * 0.85, h - 0.035, 2),
                (r * 0.85 - b, h - 0.004, 2), (r * 0.85 - 1.8 * b, h, 3), (r * 0.70, h - 0.002, 3), (r * 0.2, h - 0.016, 3), (r * 0.004, h - 0.017, 3)]
     o = lathe("knob " + k["id"], profile, [BLACK, KNURL, EDGE, TOP], at, teeth * 2, (4, 5), 0.013 if big else 0.010)
+    if STATE != "mock": continue
     a = math.radians(-k["angle"]); o.rotation_euler.z = a
     w = 0.019 if big else 0.0135
     def strip(y0, y1, z0, z1):
@@ -269,7 +275,7 @@ for k in L["knobs"]:
 for k in L["keys"]:
     m = Mat("key"); mask = m.print("caps")
     if k["on"]:
-        m.set(Roughness=0.42, Coat_Weight=0.4, Coat_Roughness=0.2)
+        m.set(Roughness=0.5, Specular_IOR_Level=0.25)
         m.mix("Base Color", mask, (0.35, 0.12, 0.015, 1), (0.01, 0.006, 0.003, 1))
         # Brighter in the middle, where the lamp sits.
         g = m.node("ShaderNodeNewGeometry"); d = m.node("ShaderNodeVectorMath", operation="DISTANCE"); m.link(g.outputs["Position"], d.inputs[0])
@@ -293,7 +299,7 @@ for i, (x, y) in enumerate(L["screws"]):
 
 # The power lamp, a jewel in a gold bezel.
 lathe("bezel", [(0.115, 0, 0), (0.115, 0.03, 0), (0.105, 0.042, 0), (0.082, 0.042, 0), (0.074, 0.02, 0), (0.074, -0.1, 0)], [EDGE], (lampx, lampy, 0), 96)
-lathe("jewel", [(0.074 * math.cos(math.radians(t)), 0.012 + 0.045 * math.sin(math.radians(t)), 0) for t in range(0, 90, 6)], [glow("jewel", (1.0, 0.24, 0.015), 1.3)], (lampx, lampy, 0), 64)
+lathe("jewel", [(0.074 * math.cos(math.radians(t)), 0.012 + 0.045 * math.sin(math.radians(t)), 0) for t in range(0, 90, 6)], [simple("jewel out", (0.09, 0.018, 0.004), 0, 0.15) if STATE == "off" else glow("jewel", (1.0, 0.24, 0.015), 1.0)], (lampx, lampy, 0), 64)
 
 
 # ------------------------------------------------------------- light and camera

@@ -1,7 +1,7 @@
 """
 Crest's gold panel, in the editor's units (y down). The prints and the Blender
-scene both read layout.json, so the two cannot drift apart.
-python3 layout.py writes it.
+scene both read layout.json and the editor compiles src/gui/Layout.h, so the picture
+and the controls cannot drift apart. python3 layout.py writes both.
 """
 import json, os
 
@@ -76,8 +76,8 @@ KNOBS = [
     knob("adapt", 395, 465, 23, 25, 0, 100, "ADAPT", [(0, "0"), (100, "100")]),
     knob("bias", 484, 465, 23, 0, -100, 100, "BIAS", [(-100, "−"), (100, "+")]),
     knob("colour", 1030, 362, 23, 35, 0, 100, "COLOUR", [(0, "0"), (100, "100")]),
-    knob("harmonics", 1127, 362, 23, 25, 0, 100, "HARMONICS", [(0, "0"), (100, "100")]),
-    knob("series", 1224, 362, 23, 20, -100, 100, "SERIES", [(-100, "EVEN"), (100, "ODD")]),
+    knob("harmonics", 1124, 362, 23, 25, 0, 100, "HARMONICS", [(0, "0"), (100, "100")]),
+    knob("series", 1225, 362, 23, 20, -100, 100, "SERIES", [(-100, "EVEN"), (100, "ODD")]),
     knob("sidechain", 1078, 465, 23, 180, 15, 800, "SC LPF", [(15, "OFF"), (800, "800")]),
     knob("mix", 1176, 465, 23, 100, 0, 100, "MIX", [(0, "0"), (100, "100")]),
     knob("ceiling", 1360, 408, 46, -0.3, -24, 0, "CEILING", [(-24, "−24"), (-12, "−12"), (0, "0")], 25),
@@ -108,3 +108,51 @@ if __name__ == "__main__":
                 ticks=[[X0 + (X1 - X0) * position(d), d] for d in (-60, -50, -40, -30, -25, -20, -16, -12, -9, -6, -4, -3, -2, -1, -0.5, 0)],
                 ceiling=X0 + (X1 - X0) * position(-0.3))
     json.dump(data, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout.json"), "w"), indent=1)
+
+    row, out = 0, []
+    for k in KEYS:
+        if k["label"] == "OFF" and out: row += 1
+        if k["label"] == "AUTO": row = 3
+        out.append((row, k))
+    f = lambda v: f"{v:.2f}f"
+    area = lambda r: "{ " + ", ".join(f(r[k]) for k in "xywh") + " }"
+    head = f"""#pragma once
+
+// Written by art/layout.py, which also lays out the rendered plate. Do not edit.
+
+#include <array>
+
+namespace crest::layout
+{{
+
+struct Knob {{ const char* id; float x, y, radius, sweep; }};   // sweep: degrees either side of the top
+struct Key  {{ int row; float x, y, w, h; }};                    // row 0 oversampling, 1 word, 2 dither, 3 the switches
+struct Mark {{ float db, position; }};
+struct Box  {{ float x, y, w, h; }};
+
+inline constexpr int width = {W}, height = {H};
+
+inline constexpr std::array<Knob, {len(KNOBS)}> knobs {{{{
+""" + ",\n".join(f'    {{ "{k["id"]}", {f(k["x"])}, {f(k["y"])}, {f(k["r"])}, {f(60 if k["steps"] else 135)} }}' for k in KNOBS) + f"""
+}}}};
+
+inline constexpr std::array<Key, {len(KEYS)}> keys {{{{
+""" + ",\n".join(f'    {{ {r}, {f(k["x"])}, {f(k["y"])}, {f(k["w"])}, {f(k["h"])} }}' for r, k in out) + f"""
+}}}};
+
+// The meter: where a level sits along the rows, 0 to 1.
+inline constexpr std::array<Mark, {len(SCALE)}> scale {{{{ {", ".join(f"{{ {f(a)}, {f(b)} }}" for a, b in SCALE)} }}}};
+inline constexpr int segments = {SEGMENTS};
+inline constexpr float meterLeft = {f(X0)}, meterRight = {f(X1)}, clipRange = {f(CLIP_MAX)};
+inline constexpr std::array<Box, {len(ROWS)}> rows {{{{   // in left, in right, out left, out right, clip
+""" + ",\n".join(f'    {{ {f(X0)}, {f(r["y"])}, {f(X1 - X0)}, {f(r["h"])} }}' for r in ROWS) + f"""
+}}}};
+
+inline constexpr Box meter {area(METER)}, screen {area(SCREEN)};
+inline constexpr Box waveform {{ {f(SCREEN["x"] + 14)}, {f(SCREEN["y"] + 34)}, 232.00f, {f(SCREEN["h"] - 48)} }};
+inline constexpr Box transfer {{ {f(SCREEN["x"] + 264)}, {f(SCREEN["y"] + 34 + (SCREEN["h"] - 48 - 138) / 2)}, 138.00f, 138.00f }};
+inline constexpr Box lamp {{ {f(LAMP[0] - 14)}, {f(LAMP[1] - 14)}, 28.00f, 28.00f }};
+
+}} // namespace crest::layout
+"""
+    open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../src/gui/Layout.h"), "w").write(head)

@@ -1,16 +1,22 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "gui/Layout.h"
 #include "gui/Panel.h"
-#include "indiewave/ui/Panel.h"
 
 namespace crest
 {
 
 /** Every coordinate in the editor is in these units; the face is scaled as one. */
-inline constexpr int designWidth  = 1640;
-inline constexpr int designHeight = 450;
+inline constexpr int designWidth  = layout::width;
+inline constexpr int designHeight = layout::height;
 
+/**
+    The gold panel, rendered in Blender (see art/). There are two pictures of
+    it, one with every lamp out and one with every lamp on. The face is the
+    first; a lit segment, key or lamp is the same place in the second, so each
+    glows as it was rendered. Pointers, figures and curves are drawn live.
+*/
 class CrestEditor final : public juce::AudioProcessorEditor,
                           private juce::Timer
 {
@@ -24,25 +30,82 @@ public:
 private:
     void timerCallback() override;
 
-    using Knob = indiewave::ui::BakeliteKnob;
-    using Key  = indiewave::ui::Key;
-
-    /** A row of lit keys that picks one choice of a parameter. */
-    class KeyRow final : public juce::Component
+    /** The two pictures, kept at the size they are shown at. */
+    class Plates
     {
     public:
-        KeyRow (juce::AudioProcessorValueTreeState&, const juce::String& parameterID, float keyWidth);
+        Plates();
 
-        void resized() override;
-        void refresh();
+        /** Draws a part of the panel. `g` is in the editor's units. */
+        void draw (juce::Graphics& g, bool lit, juce::Rectangle<int> area, float opacity = 1.0f);
 
-        const float keyWidth;
+        /** Called by the timer: once the size has stopped changing, scales the
+            pictures to it. True when they changed. */
+        bool settle();
 
     private:
-        juce::RangedAudioParameter& parameter;
-        std::vector<std::unique_ptr<Key>> keys;
+        juce::Image source[2], scaled[2];
+        int wanted { 0 }, previous { 0 };
+    };
 
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeyRow)
+    class Knob final : public juce::Slider
+    {
+    public:
+        Knob (juce::AudioProcessorValueTreeState&, const layout::Knob&);
+
+        void paint (juce::Graphics&) override;
+        bool hitTest (int x, int y) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit  (const juce::MouseEvent&) override { repaint(); }
+
+    private:
+        const layout::Knob& place;
+        juce::AudioProcessorValueTreeState::SliderAttachment attachment;
+    };
+
+    /** A key that picks one choice of a parameter, or switches one on and off. */
+    class Key final : public juce::Button
+    {
+    public:
+        Key (Plates&, juce::RangedAudioParameter&, const layout::Key&, int choice);
+
+        void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+        void clicked() override;
+
+    private:
+        Plates& plates;
+        const layout::Key& place;
+        const int choice;       // -1 for a switch
+        juce::ParameterAttachment attachment;
+    };
+
+    /** The LED rows and the figures beside them. */
+    class Meter final : public juce::Component
+    {
+    public:
+        Meter (CrestProcessor&, Plates&);
+
+        void paint (juce::Graphics&) override;
+        void refresh();
+
+    private:
+        struct Row
+        {
+            float level { 0.0f }, hold { 0.0f };    // along the row, 0 to 1
+            int ticks { 0 };
+
+            void push (float position, float fall);
+        };
+
+        CrestProcessor& processor;
+        Plates& plates;
+        juce::Font figures;
+        std::array<Row, 5> rows;
+        std::array<float, 4> db { -100.0f, -100.0f, -100.0f, -100.0f };
+        float clip { 0.0f }, peak { -100.0f }, ceiling { 1.0f };
+        int peakTicks { 0 };
+        juce::StringArray texts;
+        juce::String latency, version, shown;
     };
 
     class Face final : public juce::Component
@@ -51,49 +114,32 @@ private:
         explicit Face (CrestProcessor&);
 
         void paint (juce::Graphics&) override;
-        void resized() override;
-
-        /** Meters, figures and lamps; called by the editor's timer. */
-        void refresh (const juce::String& status);
+        void refresh();
 
     private:
-        void paintScreen (juce::Graphics&, juce::Rectangle<float>, const juce::String&, float textHeight) const;
-
         CrestProcessor& processor;
-
-        Knob inputKnob, characterKnob, kneeKnob, adaptKnob, biasKnob;
-        Knob colourKnob, harmonicsKnob, seriesKnob, sidechainKnob, mixKnob;
-        Knob ceilingKnob, outputKnob;
-
-        indiewave::ui::LedLadder inputMeter, outputMeter;
+        Plates plates;
+        std::vector<std::unique_ptr<juce::Component>> controls;
+        Meter meter;
         panel::Waveform waveform;
-        panel::Scope    scope;
-
-        KeyRow osKeys, wordKeys, ditherKeys;
-        Key autoKey, tpSafeKey, deltaKey, linkKey, bypassKey;
-
-        float inputHold { -100.0f }, outputHold { -100.0f };
-        int   inputHoldTicks { 0 }, outputHoldTicks { 0 };
-        float clipDb { 0.0f };
-        juce::String figures[6];    // in, out, clip, momentary, short term, integrated
-        juce::String statusText;
+        panel::Scope scope;
         bool powered { true };
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Face)
     };
 
-    class Tooltips final : public juce::LookAndFeel_V4
+    /** The tooltips, and the value beside a knob that is being turned. */
+    class Style final : public juce::LookAndFeel_V4
     {
     public:
-        Tooltips();
+        Style();
         void drawTooltip (juce::Graphics&, const juce::String&, int width, int height) override;
     };
 
     CrestProcessor&     processor;
-    Tooltips            lookAndFeel;
+    Style               lookAndFeel;
     juce::TooltipWindow tooltips { this, 650 };
     Face                face;
-    int                 ticks { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CrestEditor)
 };

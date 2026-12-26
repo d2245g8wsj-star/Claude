@@ -39,6 +39,9 @@ struct MeterSource
     PeakSlot inputPeak  [2];
     PeakSlot outputPeak [2];
 
+    /** The louder channel's peak between the samples, leaving the plugin. */
+    PeakSlot outputTruePeak;
+
     /** Largest amount the clipper took off any single sample, as a magnitude
         ratio in 0...1 (0 = untouched). Converted to dB by the editor. */
     PeakSlot reduction;
@@ -55,6 +58,7 @@ struct MeterSource
         for (auto& s : inputPeak)  s.clear();
         for (auto& s : outputPeak) s.clear();
 
+        outputTruePeak.clear();
         reduction.clear();
         driveMagnitude.clear();
         clipLightL.store (false, std::memory_order_relaxed);

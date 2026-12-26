@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Crest VERSION 0.10.0 LANGUAGES C CXX)
+project(Crest VERSION 0.12.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,11 +53,18 @@ juce_add_plugin(Crest
     COPY_PLUGIN_AFTER_BUILD     FALSE)
 
 
+# The rendered panel: art/ makes these.
+juce_add_binary_data(CrestPanel
+    HEADER_NAME CrestPanelData.h
+    NAMESPACE   CrestPanelData
+    SOURCES     resources/panel/plate_off.jpg
+                resources/panel/plate_lit.jpg
+                resources/panel/figures.ttf)
+
 target_sources(Crest PRIVATE
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
-    src/gui/Panel.cpp
-    shared/indiewave/ui/Panel.cpp)
+    src/gui/Panel.cpp)
 
 target_include_directories(Crest PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/shared)
 
@@ -70,6 +77,7 @@ target_compile_definitions(Crest PUBLIC
     JUCE_STRICT_REFCOUNTEDPOINTER=1)
 
 target_link_libraries(Crest PRIVATE
+    CrestPanel
     juce::juce_audio_utils
     juce::juce_dsp
     PUBLIC

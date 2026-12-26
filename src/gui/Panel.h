@@ -8,23 +8,20 @@
 namespace crest::panel
 {
 
-/** The two live views in Crest's display. The rest of the panel is drawn
-    with the range's shared parts (shared/indiewave/ui). */
+/** The two live views behind the display's glass, in the colours of the
+    printing beside them. The grids are part of the rendered plate. */
 
-inline const juce::Colour ink   { 0xff3a352e };
-inline const juce::Colour amber { 0xffc77b3c };
+inline const juce::Colour warm  { 0xffffdfae };
+inline const juce::Colour amber { 0xffffa63d };
+inline const juce::Colour dim   { 0xffd0a873 };
+inline const juce::Colour red   { 0xffff5a36 };
 
-juce::Font plateFont (float height, bool bold = true);
-
-/** The transfer curve, drawn into the inset in the display. */
+/** The transfer curve. */
 class Scope final : public juce::Component,
                     private juce::Timer
 {
 public:
     Scope (juce::AudioProcessorValueTreeState&, MeterSource&, const std::atomic<float>& liveKnee);
-
-    /** Drawn on a dark screen: light lines and a brighter trace. */
-    void setOnDark (bool dark) { onDark = dark; repaint(); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -45,7 +42,6 @@ private:
     float lastKnee { -1.0f }, lastBias { -1.0f }, lastLive { -1.0f };
     int   lastMode { -1 };
     float drive    { 0.0f };
-    bool  onDark   { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Scope)
 };
@@ -53,8 +49,8 @@ private:
 /** The scrolling picture of what the clipper is doing.
 
     Two envelopes, drawn one over the other: what went into the shaper and what
-    came out. The gap between them is the material that was removed, so the
-    clipping is shown rather than described. Scrolls right to left.
+    came out. The gap between them is the material that was removed, in the red
+    of the CLIP row, so the clipping is shown rather than described. Scrolls right to left.
 */
 class Waveform final : public juce::Component,
                        private juce::Timer
@@ -64,19 +60,11 @@ public:
 
     void paint (juce::Graphics&) override;
 
-    /** Drawn on a dark screen: light lines and a brighter trace. */
-    void setOnDark (bool dark) { onDark = dark; repaint(); }
-
-    /** A region inside this one that belongs to something else. */
-    void setExcluded (juce::Rectangle<int> area) { excluded = area; repaint(); }
-
 private:
     void timerCallback() override;
 
     const WaveformTap& tap;
-    juce::Rectangle<int> excluded;
     int lastSeen { 0 };
-    bool onDark { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Waveform)
 };

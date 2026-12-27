@@ -2,3 +2,4 @@ renders/
 textures/
 layout.json
 __pycache__/
+range/out/

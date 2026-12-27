@@ -66,8 +66,13 @@ public:
 
     void paintButton (juce::Graphics&, bool highlighted, bool down) override;
     void clicked() override;
+    bool hitTest (int x, int y) override;
 
     void setLit (bool on) { setToggleState (on, juce::dontSendNotification); }
+
+    /** For a toggle: what of the lit picture belongs to it, in the unit's
+        pixels. Its shadow may lie beside the next toggle's lever. */
+    void setLitShape (juce::RectangleList<int> shape) { litShape = std::move (shape); }
 
     const juce::String id;
     const int choice;
@@ -76,6 +81,7 @@ private:
     Plates& plates;
     const int rest;
     const juce::Rectangle<float> face;
+    juce::RectangleList<int> litShape;
     std::unique_ptr<juce::ParameterAttachment> attachment;
 };
 

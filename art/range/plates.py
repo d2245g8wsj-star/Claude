@@ -23,7 +23,7 @@ def lit_areas(L):
     for k in L["keys"]: yield k["x"] - 4, k["y"] - 7, k["x"] + k["w"] + 4, k["y"] + k["h"] + 7
     for w in L["rows"]: yield w["x"] - 6, w["y"] - 6, w["x"] + w["w"] + 6, w["y"] + w["h"] + 6
     for l in L["lamps"]: yield l["x"] - 4 * l["r"], l["y"] - 4 * l["r"], l["x"] + 4 * l["r"], l["y"] + 4 * l["r"]
-    for t in L["toggles"]: yield t["x"] - 38, t["y"] - 60, t["x"] + 74, t["y"] + 64
+    for t in L["toggles"]: yield t["x"] - 34, t["y"] - 60, t["x"] + 78, t["y"] + 94
 
 
 for name in sys.argv[1:] or designs.ALL:

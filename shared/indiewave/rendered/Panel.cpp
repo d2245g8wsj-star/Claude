@@ -287,12 +287,21 @@ void KeyControl::clicked()
         attachment->setValueAsCompleteGesture ((float) (on ? rest : choice));
 }
 
+bool KeyControl::hitTest (int x, int y)
+{
+    return litShape.isEmpty() || (face - getPosition().toFloat()).contains ((float) x, (float) y);
+}
+
 void KeyControl::paintButton (juce::Graphics& g, bool highlighted, bool down)
 {
     if (getToggleState())
     {
         const juce::Graphics::ScopedSaveState saved (g);
         g.setOrigin (-getPosition());
+
+        if (! litShape.isEmpty())
+            g.reduceClipRegion (litShape);
+
         plates.draw (g, true, getBounds(), isEnabled() ? 1.0f : 0.4f);
     }
 
@@ -523,10 +532,19 @@ Face::Face (juce::AudioProcessorValueTreeState& state, const Unit& u, Pictures p
     for (const auto& k : u.keys)
         addKey (k.id, k.choice, k.rest, rectangle (k.box), rectangle (k.box).expanded (2.0f, 5.0f).toNearestInt());
 
-    // A toggle's lever stands up in the lit picture; with it goes its shadow.
+    // A toggle's lever stands up in the lit picture; with it goes its shadow,
+    // which ends to the right of the lever below. Behind the knobs, as the
+    // shadow may reach one.
     for (const auto& t : u.toggles)
-        addKey (t.id, -1, -1, { t.x - 24.0f, t.y - 34.0f, 48.0f, 68.0f },
-                juce::Rectangle<float> (t.x - 32.0f, t.y - 38.0f, 100.0f, 80.0f).toNearestInt());
+    {
+        const auto x = juce::roundToInt (t.x), y = juce::roundToInt (t.y);
+        juce::RectangleList<int> shape;
+        shape.add (x - 30, y - 56, 66, 118);
+        shape.add (x + 36, y - 28, 38, 118);
+        addKey (t.id, -1, -1, { t.x - 24.0f, t.y - 34.0f, 48.0f, 68.0f }, shape.getBounds());
+        keys.back()->setLitShape (std::move (shape));
+        keys.back()->toBack();
+    }
 }
 
 void Face::setPictures (Pictures p)

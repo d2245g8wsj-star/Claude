@@ -1,44 +1,21 @@
 #include "PluginEditor.h"
+#include "BreakwaterPanel.h"
 
 namespace breakwater
 {
 
+namespace rendered = indiewave::rendered;
+
 namespace
 {
-    using Size = panel::Knob::Size;
-
-    // Vertical plan, simple view.
-    constexpr float headerHeight = 58.0f;
-    constexpr float styleTop     = 66.0f;
-    constexpr float scopeTop     = 108.0f;
-    constexpr float scopeBottom  = 440.0f;
-    constexpr float mainTop      = 452.0f;
-    constexpr float mainHeight   = 172.0f;
-
-    // Vertical plan, advanced panel.
-    constexpr float advancedTop  = 636.0f;
-    constexpr float rowTop[]     = { 648.0f, 852.0f };
-    constexpr float rowHeight    = 196.0f;
-
-    // Horizontal plan.
-    constexpr float margin    = 24.0f;
-    constexpr float sideX     = 920.0f;
-    constexpr float sideWidth = 256.0f;
-
-    struct Group { float x, top, width; const char* name; };
-    constexpr Group timingGroup     { 24.0f,  rowTop[0], 712.0f, "LIMITER" };
-    constexpr Group toneGroup       { 748.0f, rowTop[0], 428.0f, "TONE" };
-    constexpr Group compressorGroup { 24.0f,  rowTop[1], 712.0f, "COMPRESSOR" };
-    constexpr Group outputGroup     { 748.0f, rowTop[1], 428.0f, "OUTPUT" };
-
-    /** Where the editor remembers whether the advanced panel was open, and
-        how large it was: in the plugin's state, so a project reopens as it
-        was left, and in a user settings file, so a new instance opens at the
-        size last used anywhere. */
+    /** Where the editor remembers whether the advanced panel was open, and how
+        large it was: in the plugin's state, so a project reopens as it was
+        left, and in a user settings file, so a new instance opens at the size
+        last used anywhere. The size is counted in the width of the panel
+        before 0.7, so that sessions from then open as wide as they were. */
     const juce::Identifier advancedProperty { "advancedView" };
     const juce::Identifier scaleProperty    { "editorScale" };
-
-    constexpr double minimumScale = 0.5, maximumScale = 2.0;
+    constexpr double widthAtScaleOne = 1328.0;
 
     std::unique_ptr<juce::PropertiesFile> openUserSettings()
     {
@@ -49,434 +26,255 @@ namespace
         options.osxLibrarySubFolder = "Application Support";
         return std::make_unique<juce::PropertiesFile> (options);
     }
-
-    juce::Rectangle<int> box (float x, float y, float w, float h)
-    {
-        return juce::Rectangle<float> (x, y, w, h).toNearestInt();
-    }
-
-    juce::Rectangle<int> knobIn (float x, float top, float width, Size size)
-    {
-        return size == Size::large ? box (x, top + 6.0f, width, 160.0f)
-                                   : box (x, top + 32.0f, width, 138.0f);
-    }
-
-    void paintGroup (juce::Graphics& g, juce::Rectangle<float> area, const char* name)
-    {
-        g.setColour (juce::Colours::black.withAlpha (0.18f));
-        g.fillRoundedRectangle (area, 8.0f);
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        g.drawRoundedRectangle (area.reduced (0.5f), 8.0f, 1.0f);
-
-        if (name != nullptr)
-            panel::drawLabel (g, name, { area.getX() + 14.0f, area.getY() + 8.0f, 200.0f, 16.0f }, 9.0f,
-                              panel::textFaint, juce::Justification::centredLeft, true, 2.4f);
-    }
 }
 
-// ---------------------------------------------------------------------------
-
-BreakwaterEditor::Face::Face (BreakwaterProcessor& p)
-    : processor (p),
-      engine       (p.apvts, pid::engine),
-      style        (p.apvts, pid::style),
-      truePeak     (p.apvts, pid::truePeak, "True Peak"),
-      bypass       (p.apvts, pid::bypass,   "Bypass", panel::warning),
-      match        (p.apvts, pid::match,    "Gain Match"),
-      delta        (p.apvts, pid::delta,    "Delta", panel::reduction),
-      gain         (p.apvts, pid::gain,       "Gain",       Size::large),
-      ceiling      (p.apvts, pid::ceiling,    "Ceiling",    Size::large),
-      transients   (p.apvts, pid::transients, "Transients", Size::small, true),
-      lowPunch     (p.apvts, pid::lowPunch,   "Low Punch",  Size::small, true),
-      detail       (p.apvts, pid::detail,     "Detail",     Size::small),
-      target       (p.apvts, pid::target,     "Target",     Size::small),
-      scope    (p.meters),
-      meters   (p.meters),
-      loudness (p.meters),
-      oversampling (p.apvts, pid::oversampling, { "1x", "2x", "4x", "8x", "16x", "32x" }),
-      compMode     (p.apvts, pid::compMode, { "Stereo", "M/S" }),
-      wordLength   (p.apvts, pid::wordLength, { "Off", "24", "20", "16" }),
-      dither       (p.apvts, pid::dither, { "None", "TPDF", "Shape" }),
-      adaptiveLink (p.apvts, pid::adaptiveLink, "Adaptive Link"),
-      compOn       (p.apvts, pid::compOn,       "Comp In"),
-      dcFilter     (p.apvts, pid::dcFilter,     "DC Filter"),
-      sidechain    (p.apvts, pid::sidechain,    "Ext Sidechain"),
-      lookahead      (p.apvts, pid::lookahead,      "Lookahead",  Size::small),
-      attack         (p.apvts, pid::attack,         "Attack",     Size::small),
-      release        (p.apvts, pid::release,        "Release",    Size::small),
-      window         (p.apvts, pid::window,         "Window",     Size::small),
-      linkTransients (p.apvts, pid::linkTransients, "Link Trans", Size::small),
-      linkRelease    (p.apvts, pid::linkRelease,    "Link Rel",   Size::small),
-      balance        (p.apvts, pid::balance,        "Balance",    Size::small, true),
-      clip           (p.apvts, pid::clip,           "Clip",       Size::small),
-      compThreshold  (p.apvts, pid::compThreshold,  "Threshold",  Size::small),
-      compRatio      (p.apvts, pid::compRatio,      "Ratio",      Size::small),
-      compAttack     (p.apvts, pid::compAttack,     "Attack",     Size::small),
-      compRelease    (p.apvts, pid::compRelease,    "Release",    Size::small),
-      compHighPass   (p.apvts, pid::compHighPass,   "SC HPF",     Size::small)
+BreakwaterEditor::BreakwaterEditor (BreakwaterProcessor& p)
+    : Editor (p, p.apvts, layout::first(), { BreakwaterPanel::off_jpg, BreakwaterPanel::off_jpgSize, BreakwaterPanel::lit_jpg, BreakwaterPanel::lit_jpgSize },
+              &layout::second(), { BreakwaterPanel::off2_jpg, BreakwaterPanel::off2_jpgSize, BreakwaterPanel::lit2_jpg, BreakwaterPanel::lit2_jpgSize }),
+      processor (p),
+      soundKey (p.sound, layout::first(), "the right step size and dither shaping"),
+      userSettings (openUserSettings()),
+      scope (p.meters),
+      reset (p.meters)
 {
-    juce::StringArray styleDescriptions;
-    for (const auto& s : styles)
-        styleDescriptions.add (s.description);
+    face.key (pid::engine, (int) Engine::modern).setTooltip ("Lookahead limiting with a leveller and eight styles");
+    face.key (pid::engine, (int) Engine::analog).setTooltip ("No lookahead: transients keep their shape, like a circuit");
+    for (int i = 0; i < (int) styles.size(); ++i)
+        face.key (pid::style, i).setTooltip (juce::String (styles[(size_t) i].name) + ": " + styles[(size_t) i].description);
 
-    style.setDescriptions (styleDescriptions);
-    engine.setDescriptions ({ "Lookahead limiting with a leveller and eight styles",
-                              "No lookahead: transients keep their shape, like a circuit" });
+    face.knob (pid::transients).setTooltip ("Pushes drum fronts up before the limiter, or softens them");
+    face.knob (pid::lowPunch).setTooltip ("The same, for the kick and bass only");
+    face.knob (pid::detail).setTooltip ("Lifts the quiet details between the hits");
+    face.knob (pid::target).setTooltip ("The loudness the integrated reading is compared against");
+    below->knob (pid::window).setTooltip ("Holds the detector for a quarter of a note's period, so a fast limiter "
+                                          "does not follow the cycles of a bass note. C0 is the longest.");
+    below->knob (pid::balance).setTooltip ("How the low end and the rest share the reduction: towards Lows the top stays "
+                                           "bright, towards Highs the low end stays full");
+    below->key (pid::adaptiveLink).setTooltip ("Links the channels more as they become more alike, measured by correlation");
+    below->key (pid::sidechain).setTooltip ("Detect on the sidechain input instead of the programme. "
+                                            "The true peak stage still watches the programme.");
 
+    auto& advanced = face.key ("!open");
     advanced.setTooltip ("Show the timing, compressor, tone and output settings");
-    transients.setTooltip ("Pushes drum fronts up before the limiter, or softens them");
-    lowPunch.setTooltip ("The same, for the kick and bass only");
-    detail.setTooltip ("Lifts the quiet details between the hits");
-    target.setTooltip ("The loudness the integrated reading is compared against");
-    window.setTooltip ("Holds the detector for a quarter of a note's period, so a fast limiter "
-                       "does not follow the cycles of a bass note. C0 is the longest.");
-    balance.setTooltip ("How the low end and the rest share the reduction: towards Lows the top stays "
-                        "bright, towards Highs the low end stays full");
-    adaptiveLink.setTooltip ("Links the channels more as they become more alike, measured by correlation");
-    sidechain.setTooltip ("Detect on the sidechain input instead of the programme. "
-                          "The true peak stage still watches the programme.");
-
-    for (auto* c : std::initializer_list<juce::Component*> {
-             &scope, &meters, &loudness, &engine, &style, &advanced,
-             &truePeak, &bypass, &match, &delta,
-             &gain, &ceiling, &transients, &lowPunch, &detail, &target })
-        addAndMakeVisible (c);
-
-    for (auto* c : advancedComponents())
-        addChildComponent (c);
-
-    refresh();
-}
-
-std::vector<juce::Component*> BreakwaterEditor::Face::advancedComponents()
-{
-    return { &oversampling, &compMode, &wordLength, &dither,
-             &adaptiveLink, &compOn, &dcFilter, &sidechain,
-             &lookahead, &attack, &release, &window, &linkTransients, &linkRelease,
-             &balance, &clip,
-             &compThreshold, &compRatio, &compAttack, &compRelease, &compHighPass };
-}
-
-void BreakwaterEditor::Face::showAdvanced (bool shouldShow)
-{
-    advancedShown = shouldShow;
-    advanced.setToggleState (shouldShow, juce::dontSendNotification);
-
-    for (auto* c : advancedComponents())
-        c->setVisible (shouldShow);
-
-    setSize (designWidth, shouldShow ? designHeightAdvanced : designHeight);
-    repaint();
-}
-
-void BreakwaterEditor::Face::resized()
-{
-    // Header.
-    engine  .setBounds (box (380.0f, 16.0f, 180.0f, 28.0f));
-    truePeak.setBounds (box (760.0f, 16.0f, 120.0f, 28.0f));
-    bypass  .setBounds (box (892.0f, 16.0f, 120.0f, 28.0f));
-    advanced.setBounds (box (1024.0f, 16.0f, 152.0f, 28.0f));
-
-    style.setBounds (box (margin + 64.0f, styleTop, 908.0f - margin - 64.0f, 32.0f));
-
-    scope   .setBounds (box (margin, scopeTop, 884.0f, scopeBottom - scopeTop));
-    meters  .setBounds (box (sideX, styleTop, sideWidth, 170.0f));
-    loudness.setBounds (box (sideX, 244.0f, sideWidth, scopeBottom - 244.0f));
-
-    // The main row: drive and ceiling, the three shapers, monitoring, target.
-    gain      .setBounds (knobIn (48.0f,  mainTop, 120.0f, Size::large));
-    ceiling   .setBounds (knobIn (180.0f, mainTop, 120.0f, Size::large));
-    transients.setBounds (knobIn (340.0f, mainTop, 96.0f, Size::small).translated (0, -14));
-    lowPunch  .setBounds (knobIn (444.0f, mainTop, 96.0f, Size::small).translated (0, -14));
-    detail    .setBounds (knobIn (548.0f, mainTop, 96.0f, Size::small).translated (0, -14));
-    match     .setBounds (box (690.0f, mainTop + 48.0f, 150.0f, 30.0f));
-    delta     .setBounds (box (690.0f, mainTop + 94.0f, 150.0f, 30.0f));
-    target    .setBounds (knobIn (920.0f, mainTop, 256.0f, Size::small).translated (0, -14));
-
-    // Advanced: limiter timing and linking.
+    advanced.onClick = [this]
     {
-        const auto x = timingGroup.x, top = timingGroup.top;
-        auto kx = x + 16.0f;
+        state.state.setProperty (advancedProperty, ! isOpen(), nullptr);
+        setOpen (! isOpen());
+    };
 
-        for (auto* k : { &lookahead, &attack, &release, &window, &linkTransients, &linkRelease })
-        {
-            k->setBounds (knobIn (kx, top, 80.0f, Size::small));
-            kx += 86.0f;
-        }
+    scope.setBounds (face.place ("scope").toNearestInt());
+    reset.setBounds (face.place ("loudness").toNearestInt());
+    face.addAndMakeVisible (scope);
+    face.addAndMakeVisible (reset);
 
-        adaptiveLink.setBounds (box (x + 548.0f, top + 84.0f, 148.0f, 28.0f));
-    }
+    // The project's own size first; failing that, the last size used anywhere.
+    const auto scale = (double) state.state.getProperty (scaleProperty, userSettings->getDoubleValue (scaleProperty.toString(), 1.0));
+    face.addChildComponent (soundKey);
+    soundKey.refresh();
 
-    // Advanced: tone.
-    {
-        const auto x = toneGroup.x, top = toneGroup.top;
-        balance.setBounds (knobIn (x + 16.0f,  top, 90.0f, Size::small));
-        clip   .setBounds (knobIn (x + 112.0f, top, 90.0f, Size::small));
-
-        dcFilter .setBounds (box (x + 232.0f, top + 62.0f,  180.0f, 28.0f));
-        sidechain.setBounds (box (x + 232.0f, top + 104.0f, 180.0f, 28.0f));
-    }
-
-    // Advanced: compressor.
-    {
-        const auto x = compressorGroup.x, top = compressorGroup.top;
-        compOn  .setBounds (box (x + 16.0f, top + 48.0f, 120.0f, 28.0f));
-        compMode.setBounds (box (x + 16.0f, top + 118.0f, 120.0f, 28.0f));
-
-        auto kx = x + 150.0f;
-        for (auto* k : { &compThreshold, &compRatio, &compAttack, &compRelease, &compHighPass })
-        {
-            k->setBounds (knobIn (kx, top, 80.0f, Size::small));
-            kx += 80.0f;
-        }
-    }
-
-    // Advanced: output.
-    {
-        const auto x = outputGroup.x, top = outputGroup.top;
-        oversampling.setBounds (box (x + 16.0f,  top + 54.0f,  396.0f, 28.0f));
-        wordLength  .setBounds (box (x + 16.0f,  top + 130.0f, 190.0f, 28.0f));
-        dither      .setBounds (box (x + 222.0f, top + 130.0f, 190.0f, 28.0f));
-    }
+    begin (state.state.getProperty (advancedProperty, false), juce::roundToInt (scale * widthAtScaleOne));
 }
 
-juce::String BreakwaterEditor::Face::caption() const
+BreakwaterEditor::~BreakwaterEditor()
 {
-    if (processor.apvts.getRawParameterValue (pid::delta)->load() > 0.5f)
-        return "DELTA - listening to what the limiter removes";
-
-    if (engine.getSelected() == static_cast<int> (Engine::analog))
-        return "ANALOG - no lookahead: transients pass with their shape, the true peak stage catches the rest";
-
-    const auto& s = styles[(size_t) juce::jlimit (0, (int) styles.size() - 1, style.getSelected())];
-    return juce::String (s.name).toUpperCase() + " - " + s.description;
+    userSettings->saveIfNeeded();
 }
 
-juce::String BreakwaterEditor::Face::footer() const
+void BreakwaterEditor::widthChosen (int width)
 {
-    auto text = "CORRELATION " + juce::String (processor.meters.correlation.load(), 2)
+    const auto scale = width / widthAtScaleOne;
+    state.state.setProperty (scaleProperty, scale, nullptr);
+    userSettings->setValue (scaleProperty.toString(), scale);
+}
+
+juce::String BreakwaterEditor::caption() const
+{
+    if (rendered::isOn (state, pid::delta))
+        return "DELTA: what the limiter removes";
+
+    if (rendered::valueOf (state, pid::engine) >= 0.5f)
+        return "ANALOG: no lookahead, transients pass with their shape";
+
+    const auto& s = styles[(size_t) juce::jlimit (0, (int) styles.size() - 1, juce::roundToInt (rendered::valueOf (state, pid::style)))];
+    return juce::String (s.name).toUpperCase() + ": " + s.description;
+}
+
+juce::String BreakwaterEditor::footer() const
+{
+    auto text = "CORRELATION " + rendered::figure (processor.meters.correlation.load(), -10.0f, 2)
                 + "     LINK " + juce::String (juce::roundToInt (processor.meters.link.load() * 100.0f)) + " %";
 
-    if (processor.apvts.getRawParameterValue (pid::compOn)->load() > 0.5f)
-        text += "     COMP " + juce::String (-compressorReductionDb, 1) + " dB";
+    if (rendered::isOn (state, pid::compOn))
+        text += "     COMP " + rendered::figure (-compressor.level, -200.0f) + " dB";
 
-    if (processor.apvts.getRawParameterValue (pid::sidechain)->load() > 0.5f)
+    if (rendered::isOn (state, pid::sidechain))
         text += "     SIDECHAIN";
 
     return text;
 }
 
-void BreakwaterEditor::Face::refresh()
+void BreakwaterEditor::refresh()
 {
-    const auto ceilingDb = processor.apvts.getRawParameterValue (pid::ceiling)->load();
-    const auto targetIndex = juce::jlimit (0, (int) loudnessTargets.size() - 1,
-                                           juce::roundToInt (processor.apvts.getRawParameterValue (pid::target)->load()));
-    const auto& t = loudnessTargets[(size_t) targetIndex];
+    soundKey.refresh ((WordLength) juce::roundToInt (rendered::valueOf (state, pid::wordLength)) != WordLength::off);
 
-    const auto compGr = processor.meters.compressorReduction.take();
-    compressorReductionDb = compGr > compressorReductionDb ? compGr : juce::jmax (compGr, compressorReductionDb - 0.5f);
+    auto& m = processor.meters;
+    const auto place = [] (float db) { return (db + 48.0f) / 48.0f; };
 
-    meters.refresh();
-    scope.refresh (ceilingDb, meters.getReductionDb(), caption(), footer());
-    loudness.refresh (ceilingDb, t.lufs, t.name);
-
-    // Controls that do nothing in the current mode stay in place, greyed, so
-    // the panel does not rearrange under the hand.
-    const auto engineIndex = engine.getSelected();
-    const auto compressorIn = processor.apvts.getRawParameterValue (pid::compOn)->load() > 0.5f;
-
-    if (engineIndex != shownEngine || compressorIn != shownCompressor)
+    for (size_t ch = 0; ch < 2; ++ch)
     {
-        shownEngine = engineIndex;
-        shownCompressor = compressorIn;
-        const auto modern = engineIndex == static_cast<int> (Engine::modern);
-
-        style.setEnabled (modern);
-        lookahead.setEnabled (modern);
-
-        for (auto* c : std::initializer_list<juce::Component*> { &compMode, &compThreshold, &compRatio,
-                                                                 &compAttack, &compRelease, &compHighPass })
-            c->setEnabled (compressorIn);
-
-        repaint();
+        const auto inputDb = rendered::toDb (m.inputPeak[ch].take()), outputDb = rendered::toDb (m.outputPeak[ch].take());
+        in[ch].push (inputDb);
+        out[ch].push (outputDb);
+        inMax  = juce::jmax (inMax, inputDb);
+        outMax = juce::jmax (outMax, outputDb);
+        face.row (ch == 0 ? "inL" : "inR").push (place (in[ch].level), 1.0f);
+        face.row (ch == 0 ? "outL" : "outR").push (place (out[ch].level), 1.0f);
     }
 
-    if (advancedShown)
-        repaint (box (compressorGroup.x + compressorGroup.width - 136.0f, compressorGroup.top + 40.0f, 120.0f, 130.0f));
+    reduction.push (m.reduction.take());
+    compressor.push (m.compressorReduction.take());
+    face.row ("reduction").push (reduction.level / 24.0f, 1.0f);
+
+    const auto& theme = layout::first().theme;
+    const juce::Colour warning (theme.red);
+    face.figures.write ("in max", rendered::figure (inMax, -99.0f));
+    face.figures.write ("reduction max", juce::String (reduction.hold, 1));
+    face.figures.write ("out max", rendered::figure (outMax, -99.0f), outMax > -0.01f ? warning : juce::Colour());
+    face.figures.write ("caption", caption());
+    face.figures.write ("reduction now", "GR " + rendered::figure (-reduction.level, -200.0f) + " dB   MAX " + rendered::figure (-reduction.hold, -200.0f));
+
+    refreshLoudness();
+    scope.refresh (rendered::valueOf (state, pid::ceiling), footer());
+
+    // Controls that do nothing in the current mode stay in place, dimmed.
+    const auto modern = rendered::valueOf (state, pid::engine) < 0.5f, compressing = rendered::isOn (state, pid::compOn);
+    face.dim ({ pid::style }, ! modern);
+    below->dim ({ pid::lookahead }, ! modern);
+    below->dim ({ pid::compMode, pid::compThreshold, pid::compRatio, pid::compAttack, pid::compRelease, pid::compHighPass }, ! compressing);
+    below->figures.write ("comp reduction", compressing ? rendered::figure (-compressor.level, -200.0f) : juce::String ("--"));
+    below->row ("comp").push (compressing ? compressor.level / 12.0f : 0.0f, 1.0f, false);
+
+    face.light ("!power", rendered::isOn (state, pid::bypass) ? 0.0f : 1.0f);
+    face.key ("!open").setLit (isOpen());
 }
 
-void BreakwaterEditor::Face::paint (juce::Graphics& g)
+void BreakwaterEditor::refreshLoudness()
 {
-    const auto bounds = getLocalBounds().toFloat();
+    auto& m = processor.meters;
+    auto& figures = face.figures;
+    const auto& theme = layout::first().theme;
+    const auto lufs = [] (float v) { return v <= -69.9f ? juce::String ("--") : rendered::figure (v, -200.0f); };
+    const auto withSign = [] (float v) { return (v > 0.05f ? "+" : "") + rendered::figure (v, -200.0f); };
 
-    g.setGradientFill (juce::ColourGradient (panel::faceTop, 0.0f, 0.0f, panel::faceBottom, 0.0f, (float) designHeight, false));
-    g.fillRect (bounds);
+    const auto integrated = m.integrated.load(), truePeak = rendered::toDb (m.truePeakMax.load()), vu = m.vu.load();
+    figures.write ("INTEGRATED", lufs (integrated));
+    figures.write ("SHORT TERM", lufs (m.shortTerm.load()));
+    figures.write ("MOMENTARY",  lufs (m.momentary.load()));
+    figures.write ("RANGE",      juce::String (m.range.load(), 1));
+    figures.write ("TRUE PEAK",  truePeak <= -99.0f ? juce::String ("--") : rendered::figure (truePeak, -200.0f, 2),
+                   juce::Colour (truePeak > rendered::valueOf (state, pid::ceiling) + 0.05f ? theme.red : theme.warm));
+    figures.write ("REDUCTION",  rendered::figure (-reduction.level, -200.0f));
+    figures.write ("VU",         vu <= -60.0f ? juce::String ("--") : withSign (vu));
+    figures.write ("MATCH",      withSign (m.matchGainDb.load()));
 
-    // Header band.
-    g.setColour (juce::Colours::black.withAlpha (0.25f));
-    g.fillRect (bounds.withHeight (headerHeight));
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.fillRect (0.0f, headerHeight, bounds.getWidth(), 1.0f);
-
-    // The maker's mark.
-    indiewave::ui::drawLogo (g, { margin + 12.0f, 29.0f }, 0.52f, panel::accent, panel::textDim, false);
-
-    panel::drawLabel (g, "BREAKWATER", { margin + 38.0f, 10.0f, 300.0f, 28.0f }, 24.0f, panel::text,
-                      juce::Justification::centredLeft, true, 5.0f);
-    panel::drawLabel (g, "MASTERING LIMITER  /  INDIEWAVE AUDIO", { margin + 39.0f, 36.0f, 280.0f, 12.0f }, 8.5f,
-                      panel::textDim, juce::Justification::centredLeft, true, 1.6f);
-
-    panel::drawLabel (g, "ENGINE", { 312.0f, 16.0f, 62.0f, 28.0f }, 9.0f, panel::textDim, juce::Justification::centredRight);
-
-    panel::drawLabel (g, "STYLE", { margin, styleTop, 58.0f, 32.0f }, 9.5f,
-                      shownEngine == static_cast<int> (Engine::modern) ? panel::textDim : panel::textFaint,
-                      juce::Justification::centredLeft);
-
-    // The main row, with hairlines between its three parts.
-    paintGroup (g, { margin, mainTop, 1152.0f, mainHeight }, nullptr);
-
-    g.setColour (juce::Colours::white.withAlpha (0.06f));
-    for (auto x : { 320.0f, 664.0f, 866.0f })
-        g.fillRect (x, mainTop + 18.0f, 1.0f, mainHeight - 36.0f);
-
-    panel::drawLabel (g, "MONITOR", { 690.0f, mainTop + 22.0f, 150.0f, 14.0f }, 8.5f, panel::textFaint,
-                      juce::Justification::centred, true, 2.4f);
-
-    if (! advancedShown)
-        return;
-
-    // The advanced panel.
-    g.setColour (juce::Colours::black.withAlpha (0.22f));
-    g.fillRect (0.0f, advancedTop, bounds.getWidth(), bounds.getHeight() - advancedTop);
-    g.setColour (juce::Colours::white.withAlpha (0.05f));
-    g.fillRect (0.0f, advancedTop, bounds.getWidth(), 1.0f);
-
-    for (const auto& group : { timingGroup, toneGroup, compressorGroup, outputGroup })
-        paintGroup (g, { group.x, group.top, group.width, rowHeight - 8.0f }, group.name);
-
-    // Compressor labels and its reduction.
-    {
-        const auto x = compressorGroup.x, top = compressorGroup.top;
-        panel::drawLabel (g, "MODE", { x + 16.0f, top + 100.0f, 120.0f, 14.0f }, 8.5f,
-                          shownCompressor ? panel::textDim : panel::textFaint);
-
-        const juce::Rectangle<float> grArea (x + compressorGroup.width - 136.0f, top + 40.0f, 120.0f, 130.0f);
-        panel::drawWell (g, grArea, 6.0f);
-        panel::drawLabel (g, "COMP GR", grArea.withHeight (24.0f).translated (0.0f, 8.0f), 9.0f);
-        panel::drawLabel (g, shownCompressor ? juce::String (-compressorReductionDb, 1) : juce::String ("--"),
-                          grArea.withTrimmedTop (34.0f).withHeight (40.0f), 28.0f,
-                          shownCompressor ? panel::reduction : panel::textFaint, juce::Justification::centred, true, 0.2f);
-        panel::drawLabel (g, "dB", grArea.withTrimmedTop (74.0f).withHeight (16.0f), 9.0f, panel::textFaint);
-
-        // A short bar under the number, 12 dB full scale.
-        const auto bar = juce::Rectangle<float> (grArea.getX() + 14.0f, grArea.getBottom() - 26.0f, grArea.getWidth() - 28.0f, 6.0f);
-        g.setColour (panel::well.brighter (0.15f));
-        g.fillRoundedRectangle (bar, 3.0f);
-        g.setColour (panel::reduction);
-        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, compressorReductionDb / 12.0f)), 3.0f);
-    }
-
-    // Output labels.
-    {
-        const auto x = outputGroup.x, top = outputGroup.top;
-        panel::drawLabel (g, "OVERSAMPLING", { x + 16.0f,  top + 36.0f,  396.0f, 14.0f }, 8.5f);
-        panel::drawLabel (g, "WORD LENGTH",  { x + 16.0f,  top + 112.0f, 190.0f, 14.0f }, 8.5f);
-        panel::drawLabel (g, "DITHER",       { x + 222.0f, top + 112.0f, 190.0f, 14.0f }, 8.5f);
-    }
+    // Against the delivery target: in the panel's colour within a unit.
+    const auto target = loudnessTargets[(size_t) juce::jlimit (0, (int) loudnessTargets.size() - 1,
+                                                               juce::roundToInt (rendered::valueOf (state, pid::target)))].lufs;
+    const auto known = target < -0.5f && integrated > -69.9f;
+    figures.write ("TO TARGET", known ? withSign (integrated - target) : juce::String ("--"),
+                   juce::Colour (! known ? theme.dim : std::abs (integrated - target) <= 1.0f ? theme.amber : theme.red));
 }
 
 // ---------------------------------------------------------------------------
 
-BreakwaterEditor::BreakwaterEditor (BreakwaterProcessor& p)
-    : juce::AudioProcessorEditor (p),
-      processor (p),
-      face (p)
+BreakwaterEditor::Reset::Reset (MeterSource& s) : source (s)
 {
-    addAndMakeVisible (face);
-    face.setBounds (0, 0, designWidth, designHeight);
-    setOpaque (true);
-
-    face.advanced.onClick = [this] { setAdvanced (face.advanced.getToggleState()); };
-
-    // The project's own size first; failing that, the last size used anywhere.
-    userSettings = openUserSettings();
-    auto scale = userSettings->getDoubleValue (scaleProperty.toString(), 1.0);
-
-    if (processor.apvts.state.hasProperty (scaleProperty))
-        scale = (double) processor.apvts.state.getProperty (scaleProperty);
-
-    scale = juce::jlimit (minimumScale, maximumScale, scale);
-
-    setResizable (true, true);
-    setSize (juce::roundToInt (panelWidth * scale), juce::roundToInt (designHeight * scale));
-    setAdvanced (processor.apvts.state.getProperty (advancedProperty, false));
-
-    sizeRestored = true;
-
-    startTimerHz (30);
+    setTooltip ("Click to reset the integrated loudness, range and true peak. VU is referenced to -18 dBFS.");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
-BreakwaterEditor::~BreakwaterEditor()
+BreakwaterEditor::Scope::Scope (MeterSource& s)
+    : source (s), columns ((size_t) numColumns), readIndex (s.history.getWriteIndex())
 {
-    stopTimer();
-
-    if (userSettings != nullptr)
-        userSettings->saveIfNeeded();
+    setInterceptsMouseClicks (false, false);
 }
 
-void BreakwaterEditor::setAdvanced (bool shouldShow)
+void BreakwaterEditor::Scope::refresh (float newCeiling, const juce::String& newFooter)
 {
-    processor.apvts.state.setProperty (advancedProperty, shouldShow, nullptr);
+    const auto writeIndex = source.history.getWriteIndex();
 
-    const auto scale = (double) getWidth() / panelWidth;
-    const auto height = shouldShow ? designHeightAdvanced : designHeight;
+    if (writeIndex == readIndex && juce::exactlyEqual (newCeiling, ceilingDb) && newFooter == footer)
+        return;
 
-    face.showAdvanced (shouldShow);
+    // After a long pause only the most recent screenful matters. A smaller
+    // index is a history that started again.
+    if (writeIndex < readIndex || writeIndex - readIndex > numColumns)
+        readIndex = juce::jmax (0, writeIndex - numColumns);
 
-    setResizeLimits (juce::roundToInt (panelWidth * minimumScale), juce::roundToInt (height * minimumScale),
-                     juce::roundToInt (panelWidth * maximumScale), juce::roundToInt (height * maximumScale));
-
-    if (auto* sizeLimits = getConstrainer())
-        sizeLimits->setFixedAspectRatio ((double) panelWidth / height);
-
-    setSize (getWidth(), juce::roundToInt (scale * height));
-    resized();
-}
-
-void BreakwaterEditor::paint (juce::Graphics& g)
-{
-    // The rack ears either side of the face, drawn at the face's scale.
-    const auto scale = (float) getWidth() / (float) panelWidth;
-    const auto height = (float) face.getHeight();
-    g.addTransform (juce::AffineTransform::scale (scale, (float) getHeight() / height));
-
-    const juce::Rectangle<float> unit (0.0f, 0.0f, (float) panelWidth, height);
-    indiewave::ui::drawPlate (g, unit, panel::faceTop, panel::faceBottom, 0x42574b);
-    indiewave::ui::drawRackEar (g, unit.withWidth ((float) earWidth), true);
-    indiewave::ui::drawRackEar (g, unit.withLeft ((float) (panelWidth - earWidth)), false);
-}
-
-void BreakwaterEditor::resized()
-{
-    const auto scaleX = (float) getWidth()  / (float) panelWidth;
-    const auto scaleY = (float) getHeight() / (float) face.getHeight();
-    face.setTransform (juce::AffineTransform::scale (scaleX, scaleY).translated ((float) earWidth * scaleX, 0.0f));
-
-    // Remember the size, but not the default the constructor passes through
-    // on its way to the stored one.
-    if (sizeRestored)
+    while (readIndex < writeIndex)
     {
-        const auto scale = (double) getWidth() / panelWidth;
-        processor.apvts.state.setProperty (scaleProperty, scale, nullptr);
-
-        if (userSettings != nullptr)
-            userSettings->setValue (scaleProperty.toString(), scale);
+        newest = (newest + 1) % numColumns;
+        columns[(size_t) newest] = source.history.getColumn (readIndex++);
     }
+
+    ceilingDb = newCeiling;
+    footer = newFooter;
+    repaint();
 }
 
-void BreakwaterEditor::timerCallback()
+void BreakwaterEditor::Scope::paint (juce::Graphics& g)
 {
-    face.refresh();
+    constexpr float range = 24.0f;      // as printed on the plate
+    const auto plot = getLocalBounds().toFloat();
+    const auto& theme = layout::first().theme;
+    const auto yFor = [plot] (float db) { return plot.getY() + juce::jlimit (0.0f, 1.0f, -db / range) * plot.getHeight(); };
+
+    // The oldest at the left.
+    juce::Path input, output, outline, reduction, reductionLine;
+    for (auto* p : { &input, &output })
+        p->startNewSubPath (plot.getX(), plot.getBottom());
+    reduction.startNewSubPath (plot.getX(), plot.getY());
+
+    for (int i = 0; i < numColumns; ++i)
+    {
+        const auto& c = columns[(size_t) ((newest + 1 + i) % numColumns)];
+        const auto x = plot.getX() + plot.getWidth() * (float) i / (float) (numColumns - 1);
+        const auto y = yFor (rendered::toDb (c.output)), r = yFor (-c.reduction);
+
+        input .lineTo (x, yFor (rendered::toDb (c.input)));
+        output.lineTo (x, y);
+        reduction.lineTo (x, r);
+        if (i == 0) { outline.startNewSubPath (x, y); reductionLine.startNewSubPath (x, r); }
+        else        { outline.lineTo (x, y);          reductionLine.lineTo (x, r); }
+    }
+
+    for (auto* p : { &input, &output })
+    {
+        p->lineTo (plot.getRight(), plot.getBottom());
+        p->closeSubPath();
+    }
+    reduction.lineTo (plot.getRight(), plot.getY());
+    reduction.closeSubPath();
+
+    g.setColour (juce::Colour (0xff2c4a4b));
+    g.fillPath (input);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff35bfa9), 0.0f, plot.getY(), juce::Colour (0xff0d3f3b), 0.0f, plot.getBottom(), false));
+    g.fillPath (output);
+    g.setColour (juce::Colour (0xff7df0dd));
+    g.strokePath (outline, juce::PathStrokeType (1.0f));
+    g.setColour (juce::Colour (0xffd8481f).withAlpha (0.62f));
+    g.fillPath (reduction);
+    g.setColour (juce::Colour (0xffff8a5c));
+    g.strokePath (reductionLine, juce::PathStrokeType (1.4f));
+
+    // The ceiling.
+    const auto y = yFor (ceilingDb);
+    const float dashes[] = { 5.0f, 4.0f };
+    g.setColour (juce::Colours::white.withAlpha (0.8f));
+    g.drawDashedLine ({ plot.getX(), y, plot.getRight(), y }, dashes, 2, 1.0f);
+    rendered::drawFigure (g, "CEILING " + rendered::figure (ceilingDb, -200.0f), plot.getX() + 6.0f, y + (ceilingDb < -22.0f ? -8.0f : 9.0f), 9.0f,
+                          juce::Colours::white.withAlpha (0.75f));
+    rendered::drawFigure (g, footer, plot.getX() + 6.0f, plot.getBottom() - 10.0f, 9.0f, juce::Colour (theme.warm).withAlpha (0.8f));
 }
 
 } // namespace breakwater

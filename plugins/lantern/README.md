@@ -126,7 +126,7 @@ On Linux, JUCE needs the usual development headers (see the Crest README).
 cmake -B build -DLANTERN_BUILD_TESTS=ON -DLANTERN_BUILD_TOOLS=ON
 cmake --build build --target lantern_tests lantern_shot --parallel
 ./build/lantern_tests_artefacts/Release/lantern_tests
-./build/lantern_shot_artefacts/Release/lantern_shot docs/ui.png 1.0 stereo   # or dual, ms
+./build/lantern_shot_artefacts/Release/lantern_shot docs/ui.png 1640 stereo   # or dual, ms
 ```
 
 The checks assert: every band rises at every step and spans its published
@@ -145,15 +145,26 @@ dual mono split; latency; finite output at extreme settings and under random
 automation; a frequency switch gliding without a click; state; and that
 sessions saved by released versions (`tests/compat/`) open unchanged.
 
+## The sound before 0.4
+
+The THD stage and the RED output share Beacon's models since 0.4: a triode
+whose grid conducts when driven hard, so its bias shifts, and a transformer
+with hysteresis. A session saved before 0.4 opens with the tanh curve and the
+plain transformer it was made with, and shows **UPDATE SOUND** under the
+panel. One click takes it to the present sound, another back.
+
 ## Source
 
 ```
 src/dsp/Eq.h            band positions, Q laws, the filter sections and their prototypes
-src/dsp/Tube.h          triode curve, THD calibration, level reference (as Beacon)
-src/dsp/OutputStage.h   transformer, tube line amp, RED/GREEN, iron pad (as Beacon)
+src/dsp/Tube.h          the shared triode with grid current, THD calibration, level reference
+src/dsp/OutputStage.h   the shared transformer with hysteresis, tube line amp, RED/GREEN, iron pad
 src/dsp/Meters.h        audio thread to editor
 src/PluginProcessor.*   parameters, gain mode, Q mode and listen, channel modes, oversampling
-src/PluginEditor.*      the panel, the response curve, output per stage, iron link, folding
+src/PluginEditor.*      the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h        where everything sits, written by art/range/emit.py
+resources/panel/        the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave  the parts the range shares, and the session checks
 tests/Tests.cpp         the offline checks
 tools/Snapshot.cpp      offscreen editor render
 ```

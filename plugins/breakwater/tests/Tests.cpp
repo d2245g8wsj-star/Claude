@@ -721,6 +721,43 @@ void testDither()
     }
 
     check (onGrid, "16 bit output lands on the 16 bit grid");
+
+    // Every code is used: 24 bit is 24 bit, not 23.
+    auto odd = false;
+    for (int i = 0; i < out.getNumSamples(); ++i)
+        odd = odd || (juce::roundToInt (out.getSample (0, i) * 32768.0f) & 1) != 0;
+    check (odd, "the steps are one code apart");
+
+    // Shaping moves the dither away from where the ear is keenest.
+    const auto noiseAt = [] (float dither, double from, double to)
+    {
+        auto noise = render ({ { breakwater::pid::wordLength, 3.0f }, { breakwater::pid::dither, dither } },
+                             [] (int) { return std::pair { 0.0f, 0.0f }; }, 24000);
+        double sum = 0.0;
+        for (double hz = from; hz < to; hz += 50.0)
+        {
+            double re = 0.0, im = 0.0;
+            for (int i = 0; i < 24000; ++i)
+            {
+                const auto w = juce::MathConstants<double>::twoPi * hz * i / 48000.0;
+                re += noise.getSample (0, i) * std::cos (w);
+                im += noise.getSample (0, i) * std::sin (w);
+            }
+            sum += re * re + im * im;
+        }
+        return 10.0 * std::log10 (sum);
+    };
+    const auto low = noiseAt (2.0f, 500.0, 4000.0) - noiseAt (1.0f, 500.0, 4000.0), high = noiseAt (2.0f, 18000.0, 22000.0) - noiseAt (1.0f, 18000.0, 22000.0);
+    std::cout << "  shaped against flat dither: " << low << " dB from 0.5 to 4 kHz, " << high << " dB from 18 to 22 kHz" << std::endl;
+    check (low < -6.0 && high > 3.0, "shaped dither is quieter in the mids and louder at the top");
+
+    // Bypassed, the input goes out untouched whatever the word length.
+    const auto source = tone (1000.0, 0.3f);
+    auto bypassed = render ({ { breakwater::pid::wordLength, 3.0f }, { breakwater::pid::bypass, 1.0f } }, source, 4800);
+    auto same = true;
+    for (int i = 0; i < 4800; ++i)
+        same = same && std::abs (bypassed.getSample (0, i) - source (i).first) < 1.0e-9f;
+    check (same, "bypass is the input, not shortened");
 }
 
 void testRobustness()
@@ -1096,13 +1133,13 @@ void testEditorSize()
 
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
-        editor->setSize (1500, juce::roundToInt (1500.0 * editor->getHeight() / editor->getWidth()));
+        editor->setSize (1200, juce::roundToInt (1200.0 * editor->getHeight() / editor->getWidth()));
     }
 
     // Closed and reopened: the same size.
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
-        check (editor->getWidth() == 1500, "reopens at the size it was closed at: " + juce::String (editor->getWidth()));
+        check (editor->getWidth() == 1200, "reopens at the size it was closed at: " + juce::String (editor->getWidth()));
     }
 
     // Saved with the project and loaded into a new instance: the same size.
@@ -1112,7 +1149,7 @@ void testEditorSize()
 
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor (restored.createEditor());
-        check (editor->getWidth() == 1500, "a saved project reopens at its size: " + juce::String (editor->getWidth()));
+        check (editor->getWidth() == 1200, "a saved project reopens at its size: " + juce::String (editor->getWidth()));
     }
 }
 
@@ -1132,6 +1169,39 @@ void testState()
     for (auto* id : { breakwater::pid::gain, breakwater::pid::style, breakwater::pid::release })
         check (std::abs (a.apvts.getParameter (id)->getValue() - b.apvts.getParameter (id)->getValue()) < 1.0e-6f,
                juce::String ("restores ") + id);
+}
+
+/** Sessions from before the sound changed keep theirs until they are moved
+    over by hand; new ones have the present one. */
+void testSoundVersion()
+{
+    section ("Earlier sessions keep their sound");
+
+    juce::MemoryBlock data;
+    breakwater::BreakwaterProcessor fresh;
+    check (! fresh.sound.usesEarlier() && ! fresh.sound.isFromEarlierVersion(), "a new instance has the present sound");
+
+    fresh.getStateInformation (data);
+    breakwater::BreakwaterProcessor reopened;
+    reopened.setStateInformation (data.getData(), (int) data.getSize());
+    check (! reopened.sound.usesEarlier() && ! reopened.sound.isFromEarlierVersion(), "and so has its session");
+
+    juce::MemoryBlock old;
+    check (juce::File (INDIEWAVE_COMPAT_DIR).getChildFile ("state-0.6.0.bin").loadFileAsData (old), "state of 0.6.0 found");
+    breakwater::BreakwaterProcessor earlier;
+    earlier.setStateInformation (old.getData(), (int) old.getSize());
+    check (earlier.sound.usesEarlier() && earlier.sound.isFromEarlierVersion(), "a session of 0.6.0 keeps its sound");
+
+    earlier.getStateInformation (data);
+    breakwater::BreakwaterProcessor again;
+    again.setStateInformation (data.getData(), (int) data.getSize());
+    check (again.sound.usesEarlier() && again.sound.isFromEarlierVersion(), "also when it is saved again");
+
+    again.sound.setUsesEarlier (false);
+    again.getStateInformation (data);
+    breakwater::BreakwaterProcessor updated;
+    updated.setStateInformation (data.getData(), (int) data.getSize());
+    check (! updated.sound.usesEarlier(), "until it is moved over");
 }
 
 } // namespace
@@ -1162,6 +1232,7 @@ int main()
     testPerformance();
     testEditorSize();
     testState();
+    testSoundVersion();
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<breakwater::BreakwaterProcessor>(); },

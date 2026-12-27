@@ -57,9 +57,10 @@ void apply (anchor::AnchorProcessor& processor, const Settings& settings)
     key source the sidechain input is connected and fed that. */
 juce::AudioBuffer<float> render (const Settings& settings, const Source& source, int numSamples,
                                  double sampleRate = 48000.0, int blockSize = 512,
-                                 int* latencyOut = nullptr, const Source& keySource = {})
+                                 int* latencyOut = nullptr, const Source& keySource = {}, bool earlierSound = false)
 {
     anchor::AnchorProcessor processor;
+    processor.sound.setUsesEarlier (earlierSound);
 
     if (keySource)
     {
@@ -472,6 +473,19 @@ void testColour()
         auto g = render (green, tone (1000.0, 0.1f), 24000);
         check (std::abs (db (amplitudeAt (g, 0, 1000.0, 12000, 12000) / 0.1)) < 0.02, "the PAD and the RED make up do nothing in GREEN");
     }
+
+    // The iron remembers: at low level what it takes off lags the signal, so
+    // there is odd distortion where a saturation curve alone has none.
+    {
+        const auto quiet = [] (bool earlier)
+        {
+            auto out = render (clean ({ { anchor::pid::iron, 1.0f } }), tone (60.0, 0.03f), 48000, 48000.0, 512, nullptr, {}, earlier);
+            return db (amplitudeAt (out, 0, 180.0, 24000, 24000) / 0.03);
+        };
+        const auto now = quiet (false), before = quiet (true);
+        std::cout << "  RED, 60 Hz at -30 dBFS, 3rd harmonic: " << now << " dB, before 0.4 " << before << " dB" << std::endl;
+        check (now > before + 6.0 && now < -50.0, "the iron's hysteresis is heard at low level, faintly");
+    }
 }
 
 double residualAgainst (const juce::AudioBuffer<float>& out, const Source& in, int from = 4800)
@@ -720,6 +734,39 @@ void testState()
     check (b.apvts.getParameter (anchor::pid::mode)->getValue() > 0.99f, "mode restored");
 }
 
+/** Sessions from before the sound changed keep theirs until they are moved
+    over by hand; new ones have the present one. */
+void testSoundVersion()
+{
+    section ("Earlier sessions keep their sound");
+
+    juce::MemoryBlock data;
+    anchor::AnchorProcessor fresh;
+    check (! fresh.sound.usesEarlier() && ! fresh.sound.isFromEarlierVersion(), "a new instance has the present sound");
+
+    fresh.getStateInformation (data);
+    anchor::AnchorProcessor reopened;
+    reopened.setStateInformation (data.getData(), (int) data.getSize());
+    check (! reopened.sound.usesEarlier() && ! reopened.sound.isFromEarlierVersion(), "and so has its session");
+
+    juce::MemoryBlock old;
+    check (juce::File (INDIEWAVE_COMPAT_DIR).getChildFile ("state-0.3.0.bin").loadFileAsData (old), "state of 0.3.0 found");
+    anchor::AnchorProcessor earlier;
+    earlier.setStateInformation (old.getData(), (int) old.getSize());
+    check (earlier.sound.usesEarlier() && earlier.sound.isFromEarlierVersion(), "a session of 0.3.0 keeps its sound");
+
+    earlier.getStateInformation (data);
+    anchor::AnchorProcessor again;
+    again.setStateInformation (data.getData(), (int) data.getSize());
+    check (again.sound.usesEarlier() && again.sound.isFromEarlierVersion(), "also when it is saved again");
+
+    again.sound.setUsesEarlier (false);
+    again.getStateInformation (data);
+    anchor::AnchorProcessor updated;
+    updated.setStateInformation (data.getData(), (int) data.getSize());
+    check (! updated.sound.usesEarlier(), "until it is moved over");
+}
+
 } // namespace
 
 int main()
@@ -735,6 +782,7 @@ int main()
     testLatency();
     testRobustness();
     testState();
+    testSoundVersion();
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<anchor::AnchorProcessor>(); },

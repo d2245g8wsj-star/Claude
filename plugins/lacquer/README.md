@@ -126,8 +126,8 @@ On Linux, JUCE needs the usual development headers (see the Crest README).
 cmake -B build -DLACQUER_BUILD_TESTS=ON -DLACQUER_BUILD_TOOLS=ON
 cmake --build build --target lacquer_tests lacquer_shot --parallel
 ./build/lacquer_tests_artefacts/Release/lacquer_tests
-./build/lacquer_shot_artefacts/Release/lacquer_shot docs/ui.png 1400 white stereo
-./build/lacquer_shot_artefacts/Release/lacquer_shot docs/ui-black.png 1400 black ms
+./build/lacquer_shot_artefacts/Release/lacquer_shot docs/ui.png 1640 white stereo
+./build/lacquer_shot_artefacts/Release/lacquer_shot docs/ui-black.png 1640 black ms
 ```
 
 The checks assert: every switch has the published positions; the taper rises at
@@ -149,8 +149,10 @@ src/dsp/Band.h          one filter section and its analogue prototype
 src/dsp/Voicing.h       switch positions, and what each one does to the network
 src/dsp/Colour.h        input buffer, make up amplifier, output transformer
 src/PluginProcessor.*   parameters, link, oversampling, the channel paths
-src/gui/Panel.*         knobs, dot scales, symbols, toggles, pilot lamp, all drawn in code
-src/PluginEditor.*      layout, scaled as a whole from one design size
+src/PluginEditor.*      the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h        where everything sits, written by art/range/emit.py
+resources/panel/        the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave  the parts the range shares, and the session checks
 tests/Tests.cpp         the offline checks
 tools/Snapshot.cpp      offscreen editor render
 ```

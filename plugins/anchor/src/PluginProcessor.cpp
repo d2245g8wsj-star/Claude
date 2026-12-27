@@ -131,6 +131,7 @@ AnchorProcessor::AnchorProcessor()
     dualSplitParam  = findParameter<juce::AudioParameterBool>   (pid::dualSplit);
     bypassParameter = findParameter<juce::AudioParameterBool>   (pid::bypass);
 
+    // Build the lookup tables here rather than on the audio thread.
     (void) tube::ThdCalibration::get();
 }
 
@@ -187,12 +188,16 @@ void AnchorProcessor::ChannelPath::reset()
     lastWetOutput = 0.0f;
 }
 
-void AnchorProcessor::ChannelPath::setTargets (const Parameters& p, bool ironOn, float ironPadDb, bool engagedNow)
+void AnchorProcessor::ChannelPath::setTargets (const Parameters& p, bool ironOn, float ironPadDb, bool engagedNow, bool earlierSound)
 {
+    const auto curve = earlierSound ? tube::Curve::earlierTanh : tube::Curve::triode;
+    thdStage.setCurve (curve);
+    outputStage.setEarlier (earlierSound);
+
     outputGain .setTargetValue (juce::Decibels::decibelsToGain ((ironOn ? p.makeUpIron : p.makeUp)->get()));
     audible    .setTargetValue (p.mute->get() ? 0.0f : 1.0f);
     thresholdDb.setTargetValue (range::thresholdDbfs (p.threshold->get()));
-    thdDrive   .setTargetValue (tube::ThdCalibration::get().driveFor (range::thdPercent (p.thd->get())));
+    thdDrive   .setTargetValue (tube::ThdCalibration::get (curve).driveFor (range::thdPercent (p.thd->get())));
     mix        .setTargetValue (p.mix->get() / 100.0f);
     engaged    .setTargetValue (engagedNow ? 1.0f : 0.0f);
 
@@ -290,7 +295,7 @@ void AnchorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     for (size_t ch = 0; ch < paths.size(); ++ch)
         paths[ch].setTargets (ownSecondSet && ch == 1 ? sideParams : params,
-                              ironParam->get(), ironPadParam->get(), ! bypassed);
+                              ironParam->get(), ironPadParam->get(), ! bypassed, sound.usesEarlier());
 
     if (! pathsSnapped)
     {
@@ -474,15 +479,24 @@ void AnchorProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
 void AnchorProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    sound.write (state);
+
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void AnchorProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            const auto state = juce::ValueTree::fromXml (*xml);
+            apvts.replaceState (state);
+            sound.read (state);
+        }
+    }
 }
 
 juce::AudioProcessorEditor* AnchorProcessor::createEditor()

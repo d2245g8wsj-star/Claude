@@ -184,6 +184,7 @@ BeaconProcessor::BeaconProcessor()
     (void) tube::ThdCalibration::get();
     (void) varimu::ForwardTable::forCompress();
     (void) varimu::ForwardTable::forLimit();
+    (void) varimu::Cell::Pair::get();
 }
 
 bool BeaconProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const

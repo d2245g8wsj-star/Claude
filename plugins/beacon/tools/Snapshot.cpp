@@ -2,7 +2,7 @@
     Renders the editor to a PNG without opening a window, so the layout can be
     looked at from a terminal or in CI.
 
-    Usage:  beacon_shot <output.png> [scale] [stereo|dual|ms]
+    Usage:  beacon_shot <output.png> [width] [stereo|dual|ms]
 
     "dual" shows dual mono split, the right channel's panel folded out; "ms"
     mid/side with the side's panel out.
@@ -24,7 +24,7 @@ int main (int argc, char* argv[])
                                       : juce::File::getCurrentWorkingDirectory()
                                             .getChildFile ("beacon.png").getFullPathName());
 
-    const auto scale = argc > 2 ? juce::String (argv[2]).getFloatValue() : 1.0f;
+    const auto width = argc > 2 ? juce::String (argv[2]).getIntValue() : beacon::layout::first().width;
     const auto view  = argc > 3 ? juce::String (argv[3]) : juce::String ("stereo");
 
     beacon::BeaconProcessor processor;
@@ -74,8 +74,7 @@ int main (int argc, char* argv[])
         return 1;
     }
 
-    // Let the editor settle its fold first, then draw it at the scale asked for.
-    editor->setSize (juce::roundToInt (editor->getWidth() / 0.9f * scale), juce::roundToInt (beacon::designHeight * scale));
+    editor->setSize (width, juce::roundToInt ((double) width * editor->getHeight() / editor->getWidth()));
 
     // Feed the plugin while the message loop runs, so the meters and lamps are
     // lit at the moment the frame is taken.

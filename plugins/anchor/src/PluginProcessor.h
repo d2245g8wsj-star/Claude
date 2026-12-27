@@ -5,6 +5,7 @@
 
 #include "dsp/Meters.h"
 #include "dsp/OutputStage.h"
+#include "indiewave/SoundVersion.h"
 #include "dsp/Tube.h"
 #include "dsp/Vca.h"
 
@@ -112,6 +113,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     MeterSource                        meters;
 
+    /** The earlier sound, before 0.4: the curve without grid current for the THD and output tubes, and iron
+        without hysteresis. */
+    indiewave::SoundVersion            sound;
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -152,7 +157,7 @@ private:
 
         void prepare (double innerRate, double hostRate);
         void reset();
-        void setTargets (const Parameters&, bool ironOn, float ironPadDb, bool engagedNow);
+        void setTargets (const Parameters&, bool ironOn, float ironPadDb, bool engagedNow, bool earlierSound);
         void snapToTargets();
     };
 

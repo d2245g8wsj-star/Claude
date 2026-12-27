@@ -125,19 +125,19 @@ namespace varimu
         {
             sampleRate = newSampleRate;
             setTimes (attackSeconds, releaseSeconds);
-            holdChargeCoeff = 1.0f - std::exp (-1.0f / (holdCharge * (float) sampleRate));
+            holdChargeCoeff = coefficient (holdCharge);
             reset();
         }
 
-        void reset() noexcept { value = held = 0.0f; }
+        void reset() noexcept { value = held = 0.0; }
 
         void setTimes (float attack, float release) noexcept
         {
             attackSeconds  = attack;
             releaseSeconds = release;
-            attackCoeff      = 1.0f - std::exp (-1.0f / (attack  * (float) sampleRate));
-            releaseCoeff     = 1.0f - std::exp (-1.0f / (release * (float) sampleRate));
-            holdReleaseCoeff = 1.0f - std::exp (-1.0f / (holdRelease * release * (float) sampleRate));
+            attackCoeff      = coefficient (attack);
+            releaseCoeff     = coefficient (release);
+            holdReleaseCoeff = coefficient ((double) holdRelease * release);
         }
 
         float process (float rectified) noexcept
@@ -147,15 +147,20 @@ namespace varimu
             const auto target = holdFraction * value;
             held += (target > held ? holdChargeCoeff : holdReleaseCoeff) * (target - held);
 
-            return std::max (value, held);
+            return (float) std::max (value, held);
         }
 
     private:
+        /** In double, like the capacitors: a release of seconds moves them by
+            a few millionths a sample, which a float rounds to several percent
+            off the time asked for, more so at high sample rates. */
+        double coefficient (double seconds) const noexcept { return -std::expm1 (-1.0 / (seconds * sampleRate)); }
+
         double sampleRate { 48000.0 };
         float attackSeconds { 0.01f }, releaseSeconds { 0.5f };
-        float attackCoeff { 0.01f }, releaseCoeff { 0.001f };
-        float holdChargeCoeff { 0.0001f }, holdReleaseCoeff { 0.0001f };
-        float value { 0.0f }, held { 0.0f };
+        double attackCoeff { 0.01 }, releaseCoeff { 0.001 };
+        double holdChargeCoeff { 0.0001 }, holdReleaseCoeff { 0.0001 };
+        double value { 0.0 }, held { 0.0 };
     };
 
     /** Gain reduction for an envelope value, in dB. */

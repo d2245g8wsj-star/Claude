@@ -21,7 +21,7 @@ int main (int argc, char* argv[])
                                       : juce::File::getCurrentWorkingDirectory()
                                             .getChildFile ("lacquer.png").getFullPathName());
 
-    const auto width = argc > 2 ? juce::String (argv[2]).getIntValue() : lacquer::designWidth;
+    const auto width = argc > 2 ? juce::String (argv[2]).getIntValue() : lacquer::layout::first().width;
 
     lacquer::LacquerProcessor processor;
     processor.setPlayConfigDetails (2, 2, 48000.0, 512);

@@ -1,90 +1,70 @@
 #pragma once
 
 #include "PluginProcessor.h"
-#include "gui/Display.h"
-#include "gui/Panel.h"
-#include "indiewave/ui/Panel.h"
+#include "gui/Layout.h"
+#include "indiewave/rendered/Channels.h"
 
 namespace breakwater
 {
 
-/** Every coordinate in the editor is in these units; the face is scaled as one.
-    The simple view is the top part; the advanced panel extends it downwards. */
-inline constexpr int designWidth          = 1200;
-inline constexpr int designHeight         = 636;
-inline constexpr int designHeightAdvanced = 1056;
-
-/** The face sits between two rack ears; the editor's width is the whole unit. */
-inline constexpr int earWidth   = 64;
-inline constexpr int panelWidth = designWidth + 2 * earWidth;
-
-class BreakwaterEditor final : public juce::AudioProcessorEditor,
-                               private juce::Timer
+/** The limiter, its display, and below it the advanced settings. */
+class BreakwaterEditor final : public indiewave::rendered::Editor
 {
 public:
     explicit BreakwaterEditor (BreakwaterProcessor&);
     ~BreakwaterEditor() override;
 
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
 private:
-    void timerCallback() override;
+    void refresh() override;
+    void widthChosen (int width) override;
 
-    /** Shows or hides the advanced panel, keeping the current scale. */
-    void setAdvanced (bool);
-
-    class Face final : public juce::Component
+    /** About ten seconds of what went in, what came out and what the limiter
+        took, scrolling right to left. Input and output are filled envelopes,
+        output over input, so what shows above the colour is what was removed.
+        The reduction hangs from the top on the same scale. */
+    class Scope final : public juce::Component
     {
     public:
-        explicit Face (BreakwaterProcessor&);
+        explicit Scope (MeterSource&);
 
+        void refresh (float ceilingDb, const juce::String& footer);
         void paint (juce::Graphics&) override;
-        void resized() override;
-
-        void refresh();
-        void showAdvanced (bool);
-
-        panel::Toggle advanced { "Advanced" };
 
     private:
-        juce::String caption() const;
-        juce::String footer() const;
+        static constexpr int numColumns = 1400;
 
-        std::vector<juce::Component*> advancedComponents();
-
-        BreakwaterProcessor& processor;
-
-        // Simple view.
-        panel::Segmented engine, style;
-        panel::Toggle    truePeak, bypass, match, delta;
-        panel::Knob      gain, ceiling, transients, lowPunch, detail, target;
-
-        display::Scope    scope;
-        display::Meters   meters;
-        display::Loudness loudness;
-
-        // Advanced panel.
-        panel::Segmented oversampling, compMode, wordLength, dither;
-        panel::Toggle    adaptiveLink, compOn, dcFilter, sidechain;
-        panel::Knob      lookahead, attack, release, window, linkTransients, linkRelease;
-        panel::Knob      balance, clip;
-        panel::Knob      compThreshold, compRatio, compAttack, compRelease, compHighPass;
-
-        bool  advancedShown { false };
-        int   shownEngine { -1 };
-        bool  shownCompressor { false };
-        float compressorReductionDb { 0.0f };
-
-        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Face)
+        MeterSource& source;
+        std::vector<History::Column> columns;
+        int readIndex, newest { 0 };
+        float ceilingDb { -1.0f };
+        juce::String footer;
     };
 
-    BreakwaterProcessor& processor;
-    juce::TooltipWindow  tooltips { this, 650 };
-    Face                 face;
+    /** The loudness figures: a click starts the measurement again. */
+    class Reset final : public juce::Component,
+                        public juce::SettableTooltipClient
+    {
+    public:
+        explicit Reset (MeterSource&);
+        void mouseDown (const juce::MouseEvent&) override { source.resetRequested.store (true); }
 
+    private:
+        MeterSource& source;
+    };
+
+    juce::String caption() const;
+    juce::String footer() const;
+    void refreshLoudness();
+
+    BreakwaterProcessor& processor;
+    indiewave::rendered::SoundKey soundKey;
     std::unique_ptr<juce::PropertiesFile> userSettings;
-    bool sizeRestored { false };
+    Scope scope;
+    Reset reset;
+
+    std::array<indiewave::rendered::Peak, 2> in, out;
+    indiewave::rendered::Peak reduction { 0.6f, 0.0f }, compressor { 0.5f, 0.0f };
+    float inMax { -100.0f }, outMax { -100.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BreakwaterEditor)
 };

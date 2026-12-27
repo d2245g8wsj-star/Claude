@@ -185,6 +185,7 @@ LanternProcessor::LanternProcessor()
     dualSplitParam  = findParameter<juce::AudioParameterBool>   (pid::dualSplit);
     bypassParameter = findParameter<juce::AudioParameterBool>   (pid::bypass);
 
+    // Build the lookup tables here rather than on the audio thread.
     (void) tube::ThdCalibration::get();
 }
 
@@ -319,16 +320,20 @@ void LanternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const auto midSide  = mode == ChannelMode::midSide && numChannels == 2;
     const auto ownSecondSet = midSide || (mode == ChannelMode::dualMono && numChannels == 2 && dualSplitParam->get());
 
+    const auto curve = sound.usesEarlier() ? tube::Curve::earlierTanh : tube::Curve::triode;
+
     for (size_t ch = 0; ch < paths.size(); ++ch)
     {
         auto& path = paths[ch];
+        path.thdStage.setCurve (curve);
+        path.outputStage.setEarlier (sound.usesEarlier());
         const auto second = ownSecondSet && ch == 1;
         const auto& p = second ? sideParams : params;
 
         path.equaliser.setTargets (settingsFor (second));
         path.outputGain.setTargetValue (juce::Decibels::decibelsToGain ((ironParam->get() ? p.outputIron : p.output)->get()));
         path.audible.setTargetValue (p.mute->get() ? 0.0f : 1.0f);
-        path.thdDrive.setTargetValue (tube::ThdCalibration::get().driveFor (range::thdPercent (p.thd->get())));
+        path.thdDrive.setTargetValue (tube::ThdCalibration::get (curve).driveFor (range::thdPercent (p.thd->get())));
         path.engaged.setTargetValue (bypassed ? 0.0f : 1.0f);
         path.outputStage.setTargets (ironParam->get(), ironPadParam->get());
 
@@ -422,15 +427,24 @@ void LanternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
 void LanternProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    sound.write (state);
+
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void LanternProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            const auto state = juce::ValueTree::fromXml (*xml);
+            apvts.replaceState (state);
+            sound.read (state);
+        }
+    }
 }
 
 juce::AudioProcessorEditor* LanternProcessor::createEditor()

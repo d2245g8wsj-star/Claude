@@ -34,7 +34,7 @@ public:
         reset();
     }
 
-    void reset() noexcept { ic1 = ic2 = 0.0f; }
+    void reset() noexcept { ic1 = ic2 = 0.0; }
 
     void setTargets (float frequencyHz, float newGainDb, float newQ) noexcept
     {
@@ -56,13 +56,15 @@ public:
         if (advanceSmoothing())
             update();
 
-        const auto v3 = x - ic2;
+        // In double: at four times the rate a corner this low moves a float's
+        // state by less than it can resolve, which is heard as noise.
+        const auto v3 = (double) x - ic2;
         const auto v1 = a1 * ic1 + a2 * v3;
         const auto v2 = ic2 + a2 * ic1 + a3 * v3;
-        ic1 = 2.0f * v1 - ic1;
-        ic2 = 2.0f * v2 - ic2;
+        ic1 = 2.0 * v1 - ic1;
+        ic2 = 2.0 * v2 - ic2;
 
-        return m0 * x + m1 * v1 + m2 * v2;
+        return (float) (m0 * x + m1 * v1 + m2 * v2);
     }
 
     /** The analogue prototype, for the checks. s is normalised to the band's
@@ -116,29 +118,29 @@ private:
 
     void update() noexcept
     {
-        const auto a = std::pow (10.0f, gainDb / 40.0f);
-        auto g = (float) std::tan (3.14159265358979 * std::exp ((double) logFrequency) / sampleRate);
-        auto k = 1.0f / q;
+        const auto a = std::pow (10.0, (double) gainDb / 40.0);
+        auto g = std::tan (3.14159265358979 * std::exp ((double) logFrequency) / sampleRate);
+        auto k = 1.0 / q;
 
         switch (type)
         {
             case Type::bell:
-                k  = 1.0f / (q * a);
-                m0 = 1.0f; m1 = k * (a * a - 1.0f); m2 = 0.0f;
+                k  = 1.0 / (q * a);
+                m0 = 1.0; m1 = k * (a * a - 1.0); m2 = 0.0;
                 break;
 
             case Type::lowShelf:
                 g /= std::sqrt (a);
-                m0 = 1.0f; m1 = k * (a - 1.0f); m2 = a * a - 1.0f;
+                m0 = 1.0; m1 = k * (a - 1.0); m2 = a * a - 1.0;
                 break;
 
             case Type::highShelf:
                 g *= std::sqrt (a);
-                m0 = a * a; m1 = k * (1.0f - a) * a; m2 = 1.0f - a * a;
+                m0 = a * a; m1 = k * (1.0 - a) * a; m2 = 1.0 - a * a;
                 break;
         }
 
-        a1 = 1.0f / (1.0f + g * (g + k));
+        a1 = 1.0 / (1.0 + g * (g + k));
         a2 = g * a1;
         a3 = g * a2;
     }
@@ -151,9 +153,9 @@ private:
     float targetGainDb { 0.0f }, gainDb { 0.0f };
     float targetQ { 0.707f }, q { 0.707f };
 
-    float a1 { 0.0f }, a2 { 0.0f }, a3 { 0.0f };
-    float m0 { 1.0f }, m1 { 0.0f }, m2 { 0.0f };
-    float ic1 { 0.0f }, ic2 { 0.0f };
+    double a1 { 0.0 }, a2 { 0.0 }, a3 { 0.0 };
+    double m0 { 1.0 }, m1 { 0.0 }, m2 { 0.0 };
+    double ic1 { 0.0 }, ic2 { 0.0 };
 };
 
 } // namespace lacquer

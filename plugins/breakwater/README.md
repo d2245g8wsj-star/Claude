@@ -227,7 +227,7 @@ On Linux, JUCE needs the usual development headers (see the Crest README).
 cmake -B build -DBREAKWATER_BUILD_TESTS=ON -DBREAKWATER_BUILD_TOOLS=ON
 cmake --build build --target breakwater_tests breakwater_shot --parallel
 ./build/breakwater_tests_artefacts/Release/breakwater_tests
-./build/breakwater_shot_artefacts/Release/breakwater_shot docs/ui.png
+./build/breakwater_shot_artefacts/Release/breakwater_shot docs/ui.png 1640
 ```
 
 The checks assert: the peak limiter core never crosses its ceiling over
@@ -248,6 +248,14 @@ identical channels are fully linked under Adaptive Link; a loud sidechain key
 turns a quiet programme down; a −18 dBFS sine reads 0 VU; and state survives a
 save.
 
+## Word length before 0.7
+
+Until 0.7 each word length was one bit short, shaped dither raised the noise
+where the ear is keenest, and bypass was shortened too. A session saved with
+a word length set opens as it was made and shows **UPDATE SOUND** under the
+panel; one click takes it to the repaired output, another back. With Word
+Length off there is no difference and nothing to update.
+
 ## Source
 
 ```
@@ -266,9 +274,10 @@ src/dsp/Quantizer.h      word length and dither
 src/dsp/Primitives.h     sliding maximum, running mean, delay
 src/dsp/Meters.h         audio thread to editor
 src/PluginProcessor.*    parameters, latency, the chain
-src/gui/Panel.*          knobs, selectors, toggles
-src/gui/Display.*        scope, meters, loudness
-src/PluginEditor.*       layout, scaled as a whole from one design size
+src/PluginEditor.*       the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h         where everything sits, written by art/range/emit.py
+resources/panel/         the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave   the parts the range shares, and the session checks
 tests/Tests.cpp          the offline checks
 tools/Snapshot.cpp       offscreen editor render
 ```

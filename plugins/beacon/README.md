@@ -1,8 +1,8 @@
 # BEACON — IndieWave Audio
 
 A stereo variable-mu tube compressor, modelled on a well known two channel
-hardware unit with digital recall, and dressed after it: black panels, knurled
-knobs in rings of LEDs, a moving coil meter between level ladders. No ratio knob: like the hardware, the ratio is a property of level,
+hardware unit with digital recall: a red rack unit with a large moving coil
+meter between level ladders. No ratio knob: like the hardware, the ratio is a property of level,
 gentle at the threshold and steepening as the signal goes past it. Around the
 vari-mu tube sit input transformers, a calibrated THD stage, a TUBE drive
 control, and a choice of output: RED (tube amplifier, transformer and IRON PAD)
@@ -221,7 +221,7 @@ On Linux, JUCE needs the usual development headers (see the Crest README).
 cmake -B build -DBEACON_BUILD_TESTS=ON -DBEACON_BUILD_TOOLS=ON
 cmake --build build --target beacon_tests beacon_shot --parallel
 ./build/beacon_tests_artefacts/Release/beacon_tests
-./build/beacon_shot_artefacts/Release/beacon_shot docs/ui.png 1.0 stereo   # or dual, ms
+./build/beacon_shot_artefacts/Release/beacon_shot docs/ui.png 1640 stereo   # or dual, ms
 ```
 
 The checks assert: the THD table inverts; the triode's bias shifts after a
@@ -250,8 +250,10 @@ src/dsp/Tube.h          triode with grid conduction and bias shift, THD calibrat
 src/dsp/OutputStage.h   transformers, tube line amp, RED/GREEN, iron pad
 src/dsp/Meters.h        audio thread to editor
 src/PluginProcessor.*   parameters, channel modes, linking, oversampling, the signal path
-src/gui/Panel.*         knobs, lamps, mode buttons, VU meter, all drawn in code
-src/PluginEditor.*      layout, dynamic and iron links, scaled as a whole from one design size
+src/PluginEditor.*      the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h        where everything sits, written by art/range/emit.py
+resources/panel/        the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave  the parts the range shares, and the session checks
 tests/Tests.cpp         the offline checks
 tools/Snapshot.cpp      offscreen editor render
 ```

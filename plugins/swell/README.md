@@ -125,9 +125,10 @@ src/dsp/Saturation.h    the three curves
 src/dsp/HarmonicBand.h  one band: filter, curve, smoothing, drive meter
 src/dsp/Meters.h        audio thread to editor
 src/PluginProcessor.*   parameters, routing, oversampling, the strips
-src/gui/Modern.*        aluminium knobs with value arcs, pill switches, LED bar meters
-../../shared/indiewave  the IndieWave mark, plate, rack ears and fold tab; the session checks
-src/PluginEditor.*      layout, scaled as a whole from one design size
+src/PluginEditor.*      the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h        where everything sits, written by art/range/emit.py
+resources/panel/        the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave  the parts the range shares, and the session checks
 tests/Tests.cpp         the offline checks
 tools/Snapshot.cpp      offscreen editor render
 ```

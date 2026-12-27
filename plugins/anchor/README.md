@@ -2,9 +2,8 @@
 
 A stereo VCA bus compressor, modelled on a well known two channel hardware
 unit with digital recall from the same maker as the vari-mu Beacon follows,
-after that unit's user manual, and dressed to sit beside Beacon in a rack:
-black panels, knurled knobs in rings of LEDs, a moving coil meter between
-level ladders. Stepped ratio, attack and release with AUTO, sidechain high
+after that unit's user manual: a rack unit with a large moving coil meter
+between level ladders. Stepped ratio, attack and release with AUTO, sidechain high
 passes and two tilt curves, an external key, THD on the wet path, parallel
 mix, and a choice of output: RED (transformer and IRON PAD) or GREEN
 (clean), each with its own make up gain.
@@ -127,7 +126,7 @@ On Linux, JUCE needs the usual development headers (see the Crest README).
 cmake -B build -DANCHOR_BUILD_TESTS=ON -DANCHOR_BUILD_TOOLS=ON
 cmake --build build --target anchor_tests anchor_shot --parallel
 ./build/anchor_tests_artefacts/Release/anchor_tests
-./build/anchor_shot_artefacts/Release/anchor_shot docs/ui.png 1.0 stereo   # or dual, ms
+./build/anchor_shot_artefacts/Release/anchor_shot docs/ui.png 1640 stereo   # or dual, ms
 ```
 
 The checks assert: the static curve for every ratio in both detector modes;
@@ -144,15 +143,26 @@ INF settling; finite output at extreme settings across rates and block
 sizes; state; and that sessions saved by released versions (`tests/compat/`)
 open unchanged.
 
+## The sound before 0.4
+
+The THD stage and the RED output share Beacon's models since 0.4: a triode
+whose grid conducts when driven hard, so its bias shifts, and a transformer
+with hysteresis. A session saved before 0.4 opens with the tanh curve and the
+plain transformer it was made with, and shows **UPDATE SOUND** under the
+panel. One click takes it to the present sound, another back.
+
 ## Source
 
 ```
 src/dsp/Vca.h           ratio law, ballistics and AUTO, the VCA, sidechain filter
-src/dsp/Tube.h          triode curve, THD calibration, level reference (as Beacon)
-src/dsp/OutputStage.h   transformer, tube line amp, RED/GREEN, iron pad (as Beacon)
+src/dsp/Tube.h          the shared triode with grid current, THD calibration, level reference
+src/dsp/OutputStage.h   the shared transformer with hysteresis, tube line amp, RED/GREEN, iron pad
 src/dsp/Meters.h        audio thread to editor
 src/PluginProcessor.*   parameters, channel modes, sidechain bus, oversampling, the signal path
-src/PluginEditor.*      the panel, make up per stage, iron link, folding
+src/PluginEditor.*      the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h        where everything sits, written by art/range/emit.py
+resources/panel/        the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave  the parts the range shares, and the session checks
 tests/Tests.cpp         the offline checks
 tools/Snapshot.cpp      offscreen editor render
 ```

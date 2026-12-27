@@ -123,30 +123,32 @@ namespace eq
     class Section
     {
     public:
-        void reset() noexcept { ic1 = ic2 = 0.0f; }
+        void reset() noexcept { ic1 = ic2 = 0.0; }
 
         void set (const Coefficients& c) noexcept
         {
             coeffs = c;
-            a1 = 1.0f / (1.0f + c.g * (c.g + c.k));
+            a1 = 1.0 / (1.0 + (double) c.g * (c.g + c.k));
             a2 = c.g * a1;
             a3 = c.g * a2;
         }
 
         float process (float v0) noexcept
         {
-            const auto v3 = v0 - ic2;
+            // In double: at four times the rate a corner this low moves a
+            // float's state by less than it can resolve, heard as noise.
+            const auto v3 = (double) v0 - ic2;
             const auto v1 = a1 * ic1 + a2 * v3;
             const auto v2 = ic2 + a2 * ic1 + a3 * v3;
-            ic1 = 2.0f * v1 - ic1;
-            ic2 = 2.0f * v2 - ic2;
-            return coeffs.m0 * v0 + coeffs.m1 * v1 + coeffs.m2 * v2;
+            ic1 = 2.0 * v1 - ic1;
+            ic2 = 2.0 * v2 - ic2;
+            return (float) (coeffs.m0 * (double) v0 + coeffs.m1 * v1 + coeffs.m2 * v2);
         }
 
     private:
         Coefficients coeffs;
-        float a1 { 1.0f }, a2 { 0.0f }, a3 { 0.0f };
-        float ic1 { 0.0f }, ic2 { 0.0f };
+        double a1 { 1.0 }, a2 { 0.0 }, a3 { 0.0 };
+        double ic1 { 0.0 }, ic2 { 0.0 };
     };
 
     // -----------------------------------------------------------------------
@@ -243,31 +245,33 @@ namespace eq
                 if (target.bands[b].in || std::abs (current.db[b]) > 1.0e-4f)
                     x = bands[b].process (x);
 
-            if (target.highPassIn)
-            {
-                x = highPass[0].process (x);
-                if (target.highPassSteep)
-                    x = highPass[1].process (x);
-            }
-
-            if (target.lowPassIn)
-            {
-                x = lowPass[0].process (x);
-                if (target.lowPassSteep)
-                    x = lowPass[1].process (x);
-            }
-
-            return x;
+            // Switched, the filters fade in and out rather than click. One
+            // that is out costs nothing and starts afresh.
+            x = filtered (x, highPass, target.highPassSteep, current.highPassWet);
+            return filtered (x, lowPass, target.lowPassSteep, current.lowPassWet);
         }
 
     private:
         static constexpr int redesignEvery = 4;
 
+        static float filtered (float x, std::array<Section, 2>& filter, bool steep, float wet) noexcept
+        {
+            if (wet <= 0.0f)
+            {
+                for (auto& s : filter) s.reset();
+                return x;
+            }
+
+            const auto gentle = filter[0].process (x);
+            const auto y = steep ? filter[1].process (gentle) : gentle;
+            return wet >= 1.0f ? y : x + wet * (y - x);
+        }
+
         /** What glides: log frequencies, gains (0 for a band switched out, so
             IN fades rather than clicks) and Qs. */
         struct Smoothed
         {
-            float logHp { 0.0f }, logLp { 0.0f };
+            float logHp { 0.0f }, logLp { 0.0f }, highPassWet { 0.0f }, lowPassWet { 0.0f };
             std::array<float, numBands> logHz {}, db {}, q {};
 
             static Smoothed from (const Settings& s) noexcept
@@ -275,6 +279,8 @@ namespace eq
                 Smoothed m;
                 m.logHp = std::log (s.highPassHz);
                 m.logLp = std::log (s.lowPassHz);
+                m.highPassWet = s.highPassIn ? 1.0f : 0.0f;
+                m.lowPassWet  = s.lowPassIn  ? 1.0f : 0.0f;
                 for (size_t b = 0; b < (size_t) numBands; ++b)
                 {
                     m.logHz[b] = std::log (s.bands[b].hz);
@@ -298,6 +304,8 @@ namespace eq
 
                 step (logHp, to.logHp, 1.0e-4f);
                 step (logLp, to.logLp, 1.0e-4f);
+                step (highPassWet, to.highPassWet, 1.0e-4f);
+                step (lowPassWet,  to.lowPassWet,  1.0e-4f);
                 for (size_t b = 0; b < (size_t) numBands; ++b)
                 {
                     step (logHz[b], to.logHz[b], 1.0e-4f);

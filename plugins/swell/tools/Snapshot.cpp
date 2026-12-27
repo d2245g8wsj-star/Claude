@@ -21,7 +21,7 @@ int main (int argc, char* argv[])
                                       : juce::File::getCurrentWorkingDirectory()
                                             .getChildFile ("swell.png").getFullPathName());
 
-    const auto width = argc > 2 ? juce::String (argv[2]).getIntValue() : swell::designWidth;
+    const auto width = argc > 2 ? juce::String (argv[2]).getIntValue() : swell::layout::first().width;
 
     swell::SwellProcessor processor;
     processor.setPlayConfigDetails (2, 2, 48000.0, 512);

@@ -448,7 +448,7 @@ void BreakwaterProcessor::updateSettings()
     const auto dither = static_cast<DitherType> (ditherParam->getIndex());
 
     for (auto& q : quantizers)
-        q.setParameters (word, dither);
+        q.setParameters (word, dither, sound.usesEarlier());
 }
 
 // ---------------------------------------------------------------------------
@@ -791,7 +791,11 @@ void BreakwaterProcessor::processChain (juce::AudioBuffer<float>& buffer, const 
         outputLoudness.process (measured, numChannels, 1);
 
         for (int ch = 0; ch < numChannels; ++ch)
-            data[(size_t) ch][i] = quantizers[(size_t) ch].process (delivered[(size_t) ch] * monitor);
+        {
+            // Bypassed, the input goes out as it came in, not shortened.
+            const auto y = delivered[(size_t) ch] * monitor;
+            data[(size_t) ch][i] = bypassed && ! sound.usesEarlier() ? y : quantizers[(size_t) ch].process (y);
+        }
     }
 
     for (int ch = 0; ch < numChannels; ++ch)
@@ -836,15 +840,24 @@ void BreakwaterProcessor::publishLoudness()
 
 void BreakwaterProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    sound.write (state);
+
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void BreakwaterProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
         if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            const auto state = juce::ValueTree::fromXml (*xml);
+            apvts.replaceState (state);
+            sound.read (state);
+        }
+    }
 }
 
 juce::AudioProcessorEditor* BreakwaterProcessor::createEditor()

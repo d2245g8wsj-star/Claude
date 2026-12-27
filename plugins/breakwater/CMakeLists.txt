@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Breakwater VERSION 0.6.0 LANGUAGES C CXX)
+project(Breakwater VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,12 +52,12 @@ juce_add_plugin(Breakwater
 
 target_sources(Breakwater PRIVATE
     src/PluginProcessor.cpp
-    src/PluginEditor.cpp
-    src/gui/Panel.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/indiewave/ui/Panel.cpp
-    src/gui/Display.cpp)
+    src/PluginEditor.cpp)
 
 target_include_directories(Breakwater PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../shared)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../shared/indiewave/rendered/rendered.cmake)
+indiewave_rendered_panel(Breakwater)
 
 target_compile_definitions(Breakwater PUBLIC
     JUCE_WEB_BROWSER=0

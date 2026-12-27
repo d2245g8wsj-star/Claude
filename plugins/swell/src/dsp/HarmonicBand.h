@@ -80,7 +80,7 @@ public:
 
     void reset() noexcept
     {
-        s1 = s2 = 0.0f;
+        s1 = s2 = 0.0;
         dcState = 0.0f;
         driveEnvelope = 0.0f;
     }
@@ -204,19 +204,19 @@ private:
 
     void updateFilter() noexcept
     {
-        const auto hz = std::exp (logFrequency);
+        const auto hz = std::exp ((double) logFrequency);
         g = std::tan (3.14159265358979 * hz / sampleRate);
 
         if (shape == Shape::peak)
         {
-            const auto damping = 1.0f / peakQ;
-            a1 = 1.0f / (1.0f + g * (g + damping));
+            const auto damping = 1.0 / peakQ;
+            a1 = 1.0 / (1.0 + g * (g + damping));
             a2 = g * a1;
             a3 = g * a2;
         }
         else
         {
-            a1 = g / (1.0f + g);
+            a1 = g / (1.0 + g);
         }
     }
 
@@ -229,24 +229,28 @@ private:
 
     /** Topology preserving one pole for the shelves, state variable for the
         peak, so a frequency sweep is free of zipper noise and blow ups. */
-    float filter (float x) noexcept
+    float filter (float input) noexcept
     {
+        // In double: at four times the rate a corner this low moves a float's
+        // state by less than it can resolve, which is heard as noise.
+        const auto x = (double) input;
+
         if (shape == Shape::peak)
         {
             const auto v3 = x - s2;
             const auto v1 = a1 * s1 + a2 * v3;
             const auto v2 = s2 + a2 * s1 + a3 * v3;
-            s1 = 2.0f * v1 - s1;
-            s2 = 2.0f * v2 - s2;
+            s1 = 2.0 * v1 - s1;
+            s2 = 2.0 * v2 - s2;
 
-            return v1 / peakQ;    // band pass, unity at the centre
+            return (float) (v1 / peakQ);    // band pass, unity at the centre
         }
 
         const auto v  = (x - s1) * a1;
         const auto lp = v + s1;
         s1 = lp + v;
 
-        return shape == Shape::lowShelf ? lp : x - lp;
+        return (float) (shape == Shape::lowShelf ? lp : x - lp);
     }
 
     const Shape shape;
@@ -260,8 +264,8 @@ private:
 
     float smoothing { 0.001f }, meterFall { 0.999f }, dcCoeff { 0.001f };
 
-    float g { 0.0f }, a1 { 0.0f }, a2 { 0.0f }, a3 { 0.0f };
-    float s1 { 0.0f }, s2 { 0.0f };
+    double g { 0.0 }, a1 { 0.0 }, a2 { 0.0 }, a3 { 0.0 };
+    double s1 { 0.0 }, s2 { 0.0 };
 
     float k { 0.0f }, drive { 1.0f };
     float dcState { 0.0f };

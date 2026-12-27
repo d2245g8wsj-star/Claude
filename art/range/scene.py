@@ -1,6 +1,8 @@
 """
 Renders a panel of the range with Blender's Cycles, from out/<name>/.
-python scene.py <name> <out.png> [--view front|hero] [--width 2460] [--samples 64]
+python scene.py <name> <out.png> [--view front|hero] [--width 2460] [--samples 64] [--state mock|off|lit]
+`off` and `lit` are the editor's two plates: every lamp out or on, toggles down
+or up, and nothing that moves (prints.js --plates first).
 One scene unit is 100 of the editor's units; the plate's face is z = 0.
 Follows ../scene.py, which draws Crest.
 """
@@ -12,6 +14,10 @@ OUT = os.path.join(HERE, "out", sys.argv[1])
 L = json.load(open(os.path.join(OUT, "layout.json"))); T = L["theme"]
 arg = lambda n, d: type(d)(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
 VIEW, WIDTH, SAMPLES = arg("--view", "front"), arg("--width", 2460), arg("--samples", 64)
+STATE = arg("--state", "mock")
+if STATE != "mock":
+    for k, on in (("segments", "on"), ("keys", "on"), ("lamps", "on"), ("toggles", "up")):
+        for s in L[k]: s[on] = STATE == "lit"
 W, H = L["W"] / 100, L["H"] / 100
 X = lambda x: x / 100 - W / 2
 Y = lambda y: H / 2 - y / 100
@@ -280,9 +286,10 @@ for n in L["needles"]:
     w = next(w for w in L["windows"] if inside(w, *n["cover"][:2]) or inside(w, n["cover"][0], n["cover"][1] - 4)); z = -w["depth"]
     x, y, ww, hh = n["face"]
     obj("paper", quad((X(x), Y(y + hh), X(x + ww), Y(y)), z + 0.004), [(0, 1, 2, 3)], [paper.m])
-    a = math.radians(-n["angle"]); t = 0.012; c0 = (X(n["cx"]), Y(n["cy"]), 0)
-    o = obj("needle", [(-t, n["r0"] / 100, z + 0.085), (t, n["r0"] / 100, z + 0.085), (t * 0.45, n["r1"] / 100, z + 0.085), (-t * 0.45, n["r1"] / 100, z + 0.085)], [(0, 1, 2, 3)], [INLAY], None, c0)
-    o.rotation_euler.z = a
+    if STATE == "mock":
+        a = math.radians(-n["angle"]); t = 0.012; c0 = (X(n["cx"]), Y(n["cy"]), 0)
+        o = obj("needle", [(-t, n["r0"] / 100, z + 0.085), (t, n["r0"] / 100, z + 0.085), (t * 0.45, n["r1"] / 100, z + 0.085), (-t * 0.45, n["r1"] / 100, z + 0.085)], [(0, 1, 2, 3)], [INLAY], None, c0)
+        o.rotation_euler.z = a
     cx, cy, cr = X(n["cover"][0]), Y(n["cover"][1]), n["cover"][2] / 100
     half = [(cx + cr * math.cos(math.pi * i / 48), cy + cr * math.sin(math.pi * i / 48)) for i in range(49)]
     slab("cover", half, [], z + 0.12, 0.1, 0.018, simple("cover", (0.010, 0.010, 0.011), 0.0, 0.25))
@@ -298,6 +305,7 @@ for k in L["knobs"]:
     mats, pointer = KNOBS[k["style"]]
     o = lathe("knob", profile, mats, at, teeth * 2, (4, 5), 0.013 if big else 0.010)
     a = math.radians(-k["angle"]); o.rotation_euler.z = a
+    if STATE != "mock": continue
     w = 0.019 if big else 0.0135
     def strip(y0, y1, z0, z1, m):
         return obj("pointer", [(-w, y0, z0), (w, y0, z0), (w, y1, z1), (-w, y1, z1)], [(0, 1, 2, 3)], [m], None, at)

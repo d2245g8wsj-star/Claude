@@ -24,6 +24,7 @@ inline int wordLengthBits (WordLength w) noexcept
 }
 
 /** Word length reduction for the delivery format: dither and noise shaping.
+    (The same arithmetic as Crest's.)
 
     Truncating to a shorter word without dither correlates the error with the
     signal, which is what low level digital grain actually is. TPDF dither
@@ -39,13 +40,17 @@ class Quantizer
 public:
     void reset() noexcept
     {
-        error1 = error2 = 0.0f;
+        error1 = error2 = 0.0;
         rngState = 0x9E3779B9u ^ (seed * 2654435761u);
     }
 
     void setSeed (uint32_t s) noexcept { seed = s + 1u; reset(); }
 
-    void setParameters (WordLength w, DitherType d) noexcept
+    /** @param asBefore07  the arithmetic up to 0.6: a step twice the size it
+                            should be, and the noise shaping fed back with the
+                            wrong sign. Kept so that a session made with it
+                            comes back sounding as it was saved. */
+    void setParameters (WordLength w, DitherType d, bool asBefore07 = false) noexcept
     {
         const auto bits = wordLengthBits (w);
 
@@ -54,9 +59,14 @@ public:
         if (active)
         {
             // Full scale is +/-1.0, so the LSB step is 2 / 2^bits.
-            step    = 2.0f / static_cast<float> (1u << (bits - 1));
-            invStep = 1.0f / step;
+            step    = (asBefore07 ? 2.0 : 1.0) / static_cast<double> (1u << (bits - 1));
+            invStep = 1.0 / step;
+
+            // Two's complement has no code for +1.0 itself.
+            highest = asBefore07 ? 1.0 : 1.0 - step;
         }
+
+        feedback = asBefore07 ? 1.0 : -1.0;
 
         dither = d;
     }
@@ -66,15 +76,15 @@ public:
         if (! active)
             return x;
 
-        auto in = x;
+        auto in = static_cast<double> (x);
 
         if (dither == DitherType::shaped)
-            in += 1.5f * error1 - 0.5f * error2;   // second order error feedback
+            in += feedback * (1.5 * error1 - 0.5 * error2);   // second order error feedback
 
         auto toQuantise = in;
 
         if (dither != DitherType::off)
-            toQuantise += step * 0.5f * (nextUniform() + nextUniform());   // TPDF, 2 LSB p-p
+            toQuantise += step * 0.5 * ((double) nextUniform() + (double) nextUniform());   // TPDF, 2 LSB p-p
 
         const auto quantised = std::round (toQuantise * invStep) * step;
 
@@ -84,7 +94,7 @@ public:
             error1 = quantised - in;
         }
 
-        return std::clamp (quantised, -1.0f, 1.0f);
+        return static_cast<float> (std::clamp (quantised, -1.0, highest));
     }
 
 private:
@@ -100,10 +110,12 @@ private:
 
     bool       active   { false };
     DitherType dither   { DitherType::tpdf };
-    float      step     { 1.0f };
-    float      invStep  { 1.0f };
-    float      error1   { 0.0f };
-    float      error2   { 0.0f };
+    double     step     { 1.0 };
+    double     invStep  { 1.0 };
+    double     highest  { 1.0 };
+    double     feedback { -1.0 };
+    double     error1   { 0.0 };
+    double     error2   { 0.0 };
     uint32_t   seed     { 1u };
     uint32_t   rngState { 0x9E3779B9u };
 };

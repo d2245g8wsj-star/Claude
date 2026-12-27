@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Lacquer VERSION 0.4.0 LANGUAGES C CXX)
+project(Lacquer VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,11 +52,12 @@ juce_add_plugin(Lacquer
 
 target_sources(Lacquer PRIVATE
     src/PluginProcessor.cpp
-    src/PluginEditor.cpp
-    src/gui/Panel.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/indiewave/ui/Panel.cpp)
+    src/PluginEditor.cpp)
 
 target_include_directories(Lacquer PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../shared)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../shared/indiewave/rendered/rendered.cmake)
+indiewave_rendered_panel(Lacquer)
 
 target_compile_definitions(Lacquer PUBLIC
     JUCE_WEB_BROWSER=0

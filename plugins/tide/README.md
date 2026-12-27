@@ -136,8 +136,10 @@ src/dsp/Bands.h          the switch tables and the analogue prototypes
 src/dsp/MatchedDesign.h  analogue to digital: exact poles, fitted zeros; the biquad
 src/dsp/ChannelEq.h      one channel: smoothing, the signal path
 src/PluginProcessor.*    parameters, link, mid/side, In, cue
-src/gui/Panel.*          bakelite knobs, toggles, lit buttons, all drawn in code
-src/PluginEditor.*       the panel layout, scaled as a whole from one design size
+src/PluginEditor.*       the panel: the rendered plates with pointers, meters and figures live over them
+src/gui/Layout.h         where everything sits, written by art/range/emit.py
+resources/panel/         the panel rendered with its lamps out and lit, from art/range
+../../shared/indiewave   the parts the range shares, and the session checks
 tests/Tests.cpp          the offline checks
 tools/Snapshot.cpp       offscreen editor render
 ```

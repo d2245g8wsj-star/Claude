@@ -134,6 +134,12 @@ separated by spaces. It deletes each release together with its tag.
   coefficient table exactly.
 
 ### Breakwater
+- **0.7.0** (test build, not released) - Rendered panel in the
+  quality of Crest's, simple and Advanced as before. Word 24, 20 and 16 are
+  24, 20 and 16 bit (each was one bit short), Shaped dither lowers the noise
+  where the ear is keenest, and bypass is the untouched input. Sessions from
+  before with a word length set keep their output until moved over with UPDATE
+  SOUND under the panel.
 - **0.6.0** - In the range's frame: rack ears either side and the IndieWave
   mark beside the name. The layout, the Advanced panel and the remembered
   size are as before. Same parameters as 0.5.0, so sessions open as they
@@ -143,7 +149,11 @@ separated by spaces. It deletes each release together with its tag.
   remembered.
 
 ### Beacon
-- **Next** - The meters hold their reading between the host's blocks, so the
+- **0.8.0** (test build, not released) - Rendered panel in the quality
+  of Crest's: red enamel with a large meter. The tube tables are ready when the
+  plugin loads, so nothing heavy is worked out during playback, and long
+  releases are timed more exactly.
+  The meters hold their reading between the host's blocks, so the
   needle no longer drops back to rest for a frame when the host processes in
   large blocks.
 - **0.7.0** - Tubes and iron modelled from the physics. The gain cell is a
@@ -163,6 +173,9 @@ separated by spaces. It deletes each release together with its tag.
   mid/side mode.
 
 ### Swell
+- **0.5.0** (test build, not released) - Rendered panel in the quality
+  of Crest's. STEREO is one strip; DUAL and M/S fold out the second. The band
+  filters calculate in double precision. Same parameters and sound.
 - **0.4.0** - A modern panel: satin graphite, aluminium knobs in coloured
   value arcs (coral, amber and cyan for the three bands), pill switches and
   LED bar meters, with the IndieWave mark. STEREO folds the unit to one row;
@@ -172,6 +185,9 @@ separated by spaces. It deletes each release together with its tag.
   as a new plugin).
 
 ### Hinge
+- **0.5.0** (test build, not released) - Rendered panel in the quality
+  of Crest's. STEREO is one row; DUAL and M/S fold out the second. Same
+  parameters and sound.
 - **0.4.0** - New panel in the range's look, with the IndieWave mark: sand
   enamel, bakelite knobs with red, blue and olive scales. STEREO folds the
   unit to one row; DUAL and M/S fold out the second. Same switches as before
@@ -179,6 +195,9 @@ separated by spaces. It deletes each release together with its tag.
 - **0.3.0** - First public beta. Bit exact on Apple silicon.
 
 ### Lacquer
+- **0.5.0** (test build, not released) - Rendered panels in the
+  quality of Crest's, in Classic White and Lacquer Black. The filters and the
+  output transformer calculate in double precision. Same parameters and sound.
 - **0.4.0** - The panel folds: STEREO is one channel over the centre bar,
   DUAL and M/S fold the second out below. New mid/side mode (off in every
   earlier session, which sound as they did). The IndieWave mark in the bar;
@@ -187,10 +206,17 @@ separated by spaces. It deletes each release together with its tag.
   finishes.
 
 ### Tide
+- **0.4.0** (test build, not released) - Rendered panel in the quality
+  of Crest's. Same parameters and sound.
 - **0.3.0** - First public beta.
 
 ### Anchor
-- **Next** - The gain reduction meter holds its reading between the host's
+- **0.4.0** (test build, not released) - Rendered panel in the quality
+  of Crest's. THD and the RED output share Beacon's tube and transformer models:
+  grid current that shifts the bias when driven hard, and hysteresis in the
+  iron. Sessions from before keep the sound they were made with until moved
+  over with UPDATE SOUND under the panel.
+  The gain reduction meter holds its reading between the host's
   blocks, so it no longer jumps back to rest for a frame when the host
   processes in large blocks. Switching IRON leaves the make up knob where
   it is: the stage switched to takes the value the knob showed.
@@ -201,7 +227,13 @@ separated by spaces. It deletes each release together with its tag.
   with a make up for each.
 
 ### Lantern
-- **Next** - The meters hold their reading between the host's blocks.
+- **0.4.0** (test build, not released) - Rendered panel in the quality
+  of Crest's. THD and the RED output share Beacon's tube and transformer models:
+  grid current that shifts the bias when driven hard, and hysteresis in the
+  iron. Sessions from before keep the sound they were made with until moved
+  over with UPDATE SOUND under the panel. The high and low pass fade in and out
+  instead of clicking.
+  The meters hold their reading between the host's blocks.
   Switching IRON leaves the output knob where it is: the stage switched to
   takes the value the knob showed.
 - **0.3.0** - First public beta. A four band passive tube equaliser beside

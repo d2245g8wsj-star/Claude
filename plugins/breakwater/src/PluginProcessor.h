@@ -16,6 +16,7 @@
 #include "dsp/SoftClipper.h"
 #include "dsp/Styles.h"
 #include "dsp/TruePeak.h"
+#include "indiewave/SoundVersion.h"
 
 namespace breakwater
 {
@@ -143,6 +144,10 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
     MeterSource                        meters;
+
+    /** The earlier sound, before 0.7, differs only with a word length set:
+        steps of twice the size and dither shaped the wrong way round. */
+    indiewave::SoundVersion            sound;
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

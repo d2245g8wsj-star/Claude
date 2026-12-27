@@ -426,6 +426,21 @@ void testFilters()
 
     Settings out { { lantern::pid::hpf, 300.0f }, { lantern::pid::lpf, 6000.0f } };
     check (std::abs (gainAt (out, 100.0)) < 0.02 && std::abs (gainAt (out, 12000.0)) < 0.02, "switched out, the filters do nothing");
+
+    // Thrown under signal the filters fade. A click is a step, which has
+    // energy far above a 200 Hz tone; the second difference finds it.
+    const auto roughness = [] (const char* id, const char* hz, float value)
+    {
+        auto swept = render ({ { hz, value }, { lantern::pid::hpfSteep, 1.0f }, { lantern::pid::lpfSteep, 1.0f } }, tone (200.0, 0.5f), 48000, 48000.0, 512, nullptr,
+                             [id] (lantern::LanternProcessor& p, int block) { p.apvts.getParameter (id)->setValueNotifyingHost ((block / 20) % 2 == 0 ? 0.0f : 1.0f); });
+        auto most = 0.0f;
+        for (int i = 4800; i < 47000; ++i)
+            most = juce::jmax (most, std::abs (swept.getSample (0, i + 1) - 2.0f * swept.getSample (0, i) + swept.getSample (0, i - 1)));
+        return most;
+    };
+    const auto high = roughness (lantern::pid::hpfIn, lantern::pid::hpf, 300.0f), low = roughness (lantern::pid::lpfIn, lantern::pid::lpf, 1000.0f);
+    std::cout << "  switched under a tone, roughness " << high << " (HPF), " << low << " (LPF); the tone itself 0.0003" << std::endl;
+    check (high < 0.004f && low < 0.004f, "the filters switch in and out without a click");
 }
 
 void testColour()
@@ -484,6 +499,20 @@ void testColour()
     {
         auto out = render ({ { lantern::pid::mute, 1.0f } }, tone (1000.0, 0.2f), 24000);
         check (out.getMagnitude (0, 12000, 12000) < 1.0e-6f, "mute silences the channel");
+    }
+
+    // The iron remembers: at low level what it takes off lags the signal, so
+    // there is odd distortion where a saturation curve alone has none.
+    {
+        const auto quiet = [] (bool earlier)
+        {
+            auto out = render ({ { lantern::pid::iron, 1.0f } }, tone (60.0, 0.03f), 48000, 48000.0, 512, nullptr,
+                               [earlier] (lantern::LanternProcessor& p, int) { p.sound.setUsesEarlier (earlier); });
+            return db (amplitudeAt (out, 0, 180.0, 24000, 24000) / 0.03);
+        };
+        const auto now = quiet (false), before = quiet (true);
+        std::cout << "  RED, 60 Hz at -30 dBFS, 3rd harmonic: " << now << " dB, before 0.4 " << before << " dB" << std::endl;
+        check (now > before + 6.0 && now < -50.0, "the iron's hysteresis is heard at low level, faintly");
     }
 }
 
@@ -662,6 +691,39 @@ void testState()
     check (b.apvts.getParameter (lantern::pid::gainRange)->getValue() < 0.01f, "range restored");
 }
 
+/** Sessions from before the sound changed keep theirs until they are moved
+    over by hand; new ones have the present one. */
+void testSoundVersion()
+{
+    section ("Earlier sessions keep their sound");
+
+    juce::MemoryBlock data;
+    lantern::LanternProcessor fresh;
+    check (! fresh.sound.usesEarlier() && ! fresh.sound.isFromEarlierVersion(), "a new instance has the present sound");
+
+    fresh.getStateInformation (data);
+    lantern::LanternProcessor reopened;
+    reopened.setStateInformation (data.getData(), (int) data.getSize());
+    check (! reopened.sound.usesEarlier() && ! reopened.sound.isFromEarlierVersion(), "and so has its session");
+
+    juce::MemoryBlock old;
+    check (juce::File (INDIEWAVE_COMPAT_DIR).getChildFile ("state-0.3.0.bin").loadFileAsData (old), "state of 0.3.0 found");
+    lantern::LanternProcessor earlier;
+    earlier.setStateInformation (old.getData(), (int) old.getSize());
+    check (earlier.sound.usesEarlier() && earlier.sound.isFromEarlierVersion(), "a session of 0.3.0 keeps its sound");
+
+    earlier.getStateInformation (data);
+    lantern::LanternProcessor again;
+    again.setStateInformation (data.getData(), (int) data.getSize());
+    check (again.sound.usesEarlier() && again.sound.isFromEarlierVersion(), "also when it is saved again");
+
+    again.sound.setUsesEarlier (false);
+    again.getStateInformation (data);
+    lantern::LanternProcessor updated;
+    updated.setStateInformation (data.getData(), (int) data.getSize());
+    check (! updated.sound.usesEarlier(), "until it is moved over");
+}
+
 } // namespace
 
 int main()
@@ -678,6 +740,7 @@ int main()
     testLatency();
     testRobustness();
     testState();
+    testSoundVersion();
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<lantern::LanternProcessor>(); },

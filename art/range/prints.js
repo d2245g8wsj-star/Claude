@@ -1,7 +1,8 @@
 // Draws a panel's printed layers at 4x from <name>.json into out/<name>/:
 // ink.png (where there is paint), paint.png (its colours), caps.png (legends
 // on the keys) and light.png (everything that glows behind the glass).
-// node prints.js <name>...
+// node prints.js <name>... draws the preview; with --plates, what the editor
+// draws live is left out of light.png.
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright');
 const dir = __dirname, font = fs.readFileSync(path.join(dir, '../fonts/Archivo.woff2')).toString('base64');
 
@@ -35,9 +36,10 @@ function draw([W, H, S, ops, flat, base, plain]) {
   const b = await chromium.launch(), p = await b.newPage();
   await p.setContent(`<style>@font-face{font-family:Archivo;src:url(data:font/woff2;base64,${font});font-weight:100 900;font-stretch:62% 125%}</style><p style="font-family:Archivo">x`);
   await p.evaluate(() => document.fonts.ready);
-  for (const name of process.argv.slice(2)) {
+  const plates = process.argv.includes('--plates'), names = process.argv.slice(2).filter(n => n !== '--plates');
+  for (const name of names) {
     const out = path.join(dir, 'out', name), L = JSON.parse(fs.readFileSync(path.join(out, 'layout.json')));
-    for (const [file, ops, flat, base] of [['ink', L.ink, true, '#000'], ['paint', L.ink, false, L.theme.ink], ['caps', L.caps, true, '#000'], ['light', L.light, false, '#000']]) {
+    for (const [file, ops, flat, base] of [['ink', L.ink, true, '#000'], ['paint', L.ink, false, L.theme.ink], ['caps', L.caps, true, '#000'], ['light', L.light.filter(o => !(plates && o[2]?.demo)), false, '#000']]) {
       const url = await p.evaluate(draw, [L.W, L.H, 4, ops, flat, base, L.theme.ink]);
       fs.writeFileSync(path.join(out, file + '.png'), Buffer.from(url.split(',')[1], 'base64'));
     }

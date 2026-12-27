@@ -2,7 +2,7 @@
     Renders the editor to a PNG without opening a window, so the layout can be
     looked at from a terminal or in CI.
 
-    Usage:  hinge_shot <output.png> [width]
+    Usage:  hinge_shot <output.png> [width] [stereo|dual|ms]
 */
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -21,7 +21,7 @@ int main (int argc, char* argv[])
                                       : juce::File::getCurrentWorkingDirectory()
                                             .getChildFile ("hinge.png").getFullPathName());
 
-    const auto scale = argc > 2 ? juce::String (argv[2]).getFloatValue() : 1.0f;
+    const auto width = argc > 2 ? juce::String (argv[2]).getIntValue() : hinge::layout::first().width;
     const auto view  = argc > 3 ? juce::String (argv[3]) : juce::String ("ms");
 
     hinge::HingeProcessor processor;
@@ -61,7 +61,7 @@ int main (int argc, char* argv[])
         return 1;
     }
 
-    editor->setSize (juce::roundToInt (hinge::designWidth * scale), juce::roundToInt (editor->getHeight() / 0.8f * scale));
+    editor->setSize (width, juce::roundToInt ((double) width * editor->getHeight() / editor->getWidth()));
 
     // Feed the plugin while the message loop runs, so the meters and lamps are
     // lit at the moment the frame is taken.

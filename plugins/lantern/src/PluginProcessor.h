@@ -6,6 +6,7 @@
 #include "dsp/Eq.h"
 #include "dsp/Meters.h"
 #include "dsp/OutputStage.h"
+#include "indiewave/SoundVersion.h"
 #include "dsp/Tube.h"
 
 namespace lantern
@@ -132,6 +133,10 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     MeterSource                        meters;
 
+    /** The earlier sound, before 0.4: the curve without grid current for the THD and output tubes, and iron
+        without hysteresis. */
+    indiewave::SoundVersion            sound;
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -153,7 +158,7 @@ private:
     {
         eq::Channel equaliser;
         tube::Stage thdStage;
-        OutputStage outputStage;
+        OutputStage outputStage { 0.04f };   // cleaner than the compressors'
 
         using Multiplicative = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative>;
         using Linear         = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>;

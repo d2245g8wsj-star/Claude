@@ -19,9 +19,14 @@ namespace lacquer
 */
 namespace colour
 {
+    inline double onePole (double cutoffHz, double sampleRate) noexcept
+    {
+        return -std::expm1 (-2.0 * 3.14159265358979 * cutoffHz / sampleRate);
+    }
+
     inline float onePoleCoefficient (double cutoffHz, double sampleRate) noexcept
     {
-        return 1.0f - (float) std::exp (-2.0 * 3.14159265358979 * cutoffHz / sampleRate);
+        return (float) onePole (cutoffHz, sampleRate);
     }
 
     /** The balanced input buffer, a discrete single ended amplifier. On, it
@@ -120,26 +125,26 @@ namespace colour
 
         void prepare (double sampleRate) noexcept
         {
-            fluxCoeff = onePoleCoefficient (fluxCornerHz, sampleRate);
-            hpCoeff   = onePoleCoefficient (lowCornerHz,  sampleRate);
+            fluxCoeff = onePole (fluxCornerHz, sampleRate);
+            hpCoeff   = onePole (lowCornerHz,  sampleRate);
 
             const auto hz = std::min (resonanceHz, 0.45 * sampleRate);
-            const auto g  = (float) std::tan (3.14159265358979 * hz / sampleRate);
-            const auto k  = 1.0f / resonanceQ;
-            a1 = 1.0f / (1.0f + g * (g + k));
+            const auto g  = std::tan (3.14159265358979 * hz / sampleRate);
+            const auto k  = 1.0 / resonanceQ;
+            a1 = 1.0 / (1.0 + g * (g + k));
             a2 = g * a1;
             a3 = g * a2;
 
             reset();
         }
 
-        void reset() noexcept { flux = 0.0f; hp = 0.0f; ic1 = ic2 = 0.0f; }
+        void reset() noexcept { flux = hp = ic1 = ic2 = 0.0; }
 
         float process (float x) noexcept
         {
             flux += fluxCoeff * (x - flux);
             const auto bent = std::tanh (flux * coreDrive) / coreDrive;
-            auto y = x + (bent - flux);
+            auto y = (double) x + (bent - flux);
 
             hp += hpCoeff * (y - hp);
             y -= hp;
@@ -147,15 +152,15 @@ namespace colour
             const auto v3 = y - ic2;
             const auto v1 = a1 * ic1 + a2 * v3;
             const auto v2 = ic2 + a2 * ic1 + a3 * v3;
-            ic1 = 2.0f * v1 - ic1;
-            ic2 = 2.0f * v2 - ic2;
-            return v2;
+            ic1 = 2.0 * v1 - ic1;
+            ic2 = 2.0 * v2 - ic2;
+            return (float) v2;
         }
 
     private:
-        float fluxCoeff { 0.0f }, hpCoeff { 0.0f };
-        float a1 { 0.0f }, a2 { 0.0f }, a3 { 0.0f };
-        float flux { 0.0f }, hp { 0.0f }, ic1 { 0.0f }, ic2 { 0.0f };
+        double fluxCoeff { 0.0 }, hpCoeff { 0.0 };
+        double a1 { 0.0 }, a2 { 0.0 }, a3 { 0.0 };
+        double flux { 0.0 }, hp { 0.0 }, ic1 { 0.0 }, ic2 { 0.0 };
     };
 }
 

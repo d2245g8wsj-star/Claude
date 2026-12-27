@@ -132,7 +132,7 @@ void LanternEditor::Curve::paint (juce::Graphics& g)
 
     // The plate's grid: 20 Hz to 40 kHz, 18 dB either way.
     const auto xFor = [plot] (float hz) { return plot.getX() + plot.getWidth() * std::log (hz / 20.0f) / std::log (2000.0f); };
-    const auto yFor = [plot] (float db) { return plot.getCentreY() - plot.getHeight() * 0.5f * juce::jlimit (-1.0f, 1.0f, db / 18.0f); };
+    const auto yFor = [plot] (float db) { return plot.getCentreY() - plot.getHeight() * 0.5f * db / 18.0f; };
 
     const auto pathOf = [&] (const std::vector<float>& values)
     {
@@ -153,11 +153,18 @@ void LanternEditor::Curve::paint (juce::Graphics& g)
         g.strokePath (p, juce::PathStrokeType (width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     };
 
+    // A curve that leaves the scale leaves the picture.
+    g.saveState();
+    g.reduceClipRegion (plot.toNearestInt());
+
     if (curves[1].size() == (size_t) points)
         stroke (pathOf (curves[1]), juce::Colour (0xff6fd0c4), 1.8f);
 
     if (curves[0].size() != (size_t) points)
+    {
+        g.restoreState();
         return;
+    }
 
     const auto line = pathOf (curves[0]);
     auto area = line;
@@ -167,6 +174,7 @@ void LanternEditor::Curve::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff7a3c0c).withAlpha (0.55f));
     g.fillPath (area);
     stroke (line, juce::Colour (theme.amber), 2.4f);
+    g.restoreState();
 
     // The bands sit on the curve where they work.
     const char* const names[] { "LF", "LMF", "HMF", "HF" };
@@ -177,7 +185,7 @@ void LanternEditor::Curve::paint (juce::Graphics& g)
 
         const auto x = xFor (bands[b].hz);
         const auto at = juce::jlimit (0, points - 1, juce::roundToInt ((float) (points - 1) * (x - plot.getX()) / plot.getWidth()));
-        const auto db = curves[0][(size_t) at], y = yFor (db);
+        const auto db = juce::jlimit (-18.0f, 18.0f, curves[0][(size_t) at]), y = yFor (db);
         g.setColour (juce::Colour (theme.warm));
         g.fillEllipse (juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ x, y }));
         rendered::drawFigure (g, names[b], x, y + (db > 0.0f ? 17.0f : -15.0f), 9.0f, juce::Colour (theme.warm), juce::Justification::horizontallyCentred);

@@ -10,6 +10,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/Vca.h"
 
@@ -767,6 +768,54 @@ void testSoundVersion()
     check (! updated.sound.usesEarlier(), "until it is moved over");
 }
 
+/** Clicks the panel's IRON key: the knob beside it stays where it is. */
+void testIronKey()
+{
+    section ("Switching IRON leaves the output knob where it is");
+
+    anchor::AnchorProcessor processor;
+    processor.setPlayConfigDetails (2, 2, 48000.0, 512);
+    processor.prepareToPlay (48000.0, 512);
+
+    const auto value = [&processor] (juce::StringRef id) { auto* p = processor.apvts.getParameter (id); return p->convertFrom0to1 (p->getValue()); };
+    const auto set = [&processor] (juce::StringRef id, float v) { auto* p = processor.apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+
+    set (anchor::pid::makeUp, 7.0f);
+    set (anchor::pid::side (anchor::pid::makeUp), 3.0f);
+    set (anchor::pid::ironLink, 1.0f);
+    set (anchor::pid::ironPad, 2.0f);
+
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    indiewave::rendered::KeyControl* iron = nullptr;
+
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* button = dynamic_cast<indiewave::rendered::KeyControl*> (child); button != nullptr && iron == nullptr)
+                if (button->getName() == processor.apvts.getParameter (anchor::pid::iron)->getName (64))
+                    iron = button;
+            look (*child);
+        }
+    };
+    look (*editor);
+
+    check (iron != nullptr, "the panel has an IRON key");
+    if (iron == nullptr || iron->onClick == nullptr)
+        return;
+
+    // In the order JUCE does it.
+    const auto click = [iron] { iron->clicked(); iron->onClick(); };
+    click();
+    check (value (anchor::pid::iron) > 0.5f, "a click switches IRON in");
+    check (std::abs (value (anchor::pid::makeUpIron) - 7.0f) < 0.01f && std::abs (value (anchor::pid::side (anchor::pid::makeUpIron)) - 3.0f) < 0.01f, "both channels keep their level");
+    check (std::abs (value (anchor::pid::ironPad) - 2.0f) < 0.01f, "and the linked pad stays put");
+
+    set (anchor::pid::makeUpIron, 5.0f);
+    click();
+    check (value (anchor::pid::iron) < 0.5f && std::abs (value (anchor::pid::makeUp) - 5.0f) < 0.01f, "and back again");
+}
+
 } // namespace
 
 int main()
@@ -783,6 +832,7 @@ int main()
     testRobustness();
     testState();
     testSoundVersion();
+    testIronKey();
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<anchor::AnchorProcessor>(); },

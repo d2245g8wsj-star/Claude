@@ -133,7 +133,7 @@ void BreakwaterEditor::refresh()
 
     reduction.push (m.reduction.take());
     compressor.push (m.compressorReduction.take());
-    face.row ("reduction").push (reduction.level / 24.0f, 1.0f);
+    face.row ("reduction").push (reduction.level / 48.0f, 1.0f);
 
     const auto& theme = layout::first().theme;
     const juce::Colour warning (theme.red);

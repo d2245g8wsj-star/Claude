@@ -218,10 +218,10 @@ clip, showing how much level the bass loses:
 
 | Drive | SC off | 120 Hz | 400 Hz |
 | --- | --- | --- | --- |
-| 3 dB | −0.07 dB | −0.02 dB | −0.01 dB |
-| 6 dB, TP Safe on | −1.17 dB | −0.65 dB | −0.55 dB |
+| 3 dB | −0.07 dB | −0.03 dB | −0.02 dB |
+| 6 dB, TP Safe on | −1.18 dB | −0.67 dB | −0.57 dB |
 | 6 dB, TP Safe off | −1.16 dB | −0.28 dB | −0.02 dB |
-| 12 dB, TP Safe on | −5.30 dB | −4.75 dB | −4.72 dB |
+| 12 dB, TP Safe on | −5.32 dB | −4.76 dB | −4.73 dB |
 | 12 dB, TP Safe off | −5.29 dB | −0.70 dB | −0.05 dB |
 
 ### Converter
@@ -237,7 +237,7 @@ clip, showing how much level the bass loses:
 | Switch | What it does |
 | --- | --- |
 | **AUTO** | Level matches the output against the input trim, for A/B without a loudness bias. |
-| **TP SAFE** | Catches the overshoot the downsampling filter can ring past the ceiling. Leave it on unless you are measuring the filter. |
+| **TP SAFE** | Holds the ceiling between the samples as well as on them, to about 0.1 dB on a true peak meter. The overshoot of the downsampling filter is taken back band limited, so it does not fold back into the audio. Looks 143 samples ahead; off, that latency is gone. |
 | **DELTA** | Monitors wet minus dry: only the material the clipper is removing. Silent when nothing is being clipped. |
 | **LINK** | Derives one gain from the louder of the two channels and applies it to both, so hard panned peaks are not pulled toward the centre. |
 | **MATCH** | Level matches the two sides of a comparison, so switching changes what you hear and not how loud it is. |
@@ -281,7 +281,8 @@ panel, with integrated gated in the two stages the specification requires.
 ## Measured behaviour
 
 From `crest_tests`, at 48 kHz. The same numbers come out of the Linux build
-and the macOS universal build, which is checked in CI on every push:
+and the macOS universal build, which is checked in CI on every push. Latency is
+with TP Safe off; on, it adds 143 samples:
 
 | Oversampling | Latency | Gain error below the ceiling | THD+N below the ceiling |
 | --- | --- | --- | --- |
@@ -293,6 +294,24 @@ and the macOS universal build, which is checked in CI on every push:
 
 The ceiling is held at every oversampling factor with the input driven 24 dB
 into it, at ceilings from 0 to −12 dBFS.
+
+With TP Safe on, a 5 kHz tone 6 dB into a hard clip and drums 6 dB into a
+ceiling of −1 dB, against what 0.12 did:
+
+| Oversampling | Aliasing below 20 kHz | was | True peak over the ceiling | was |
+| --- | --- | --- | --- | --- |
+| off | −30 dBc | −30 | 0.12 dB | 3.29 |
+| 2x | −43 dBc | −36 | 0.12 dB | 1.42 |
+| 4x | −47 dBc | −33 | 0.09 dB | 1.94 |
+| 8x | −47 dBc | −36 | 0.11 dB | 1.69 |
+| 16x | −47 dBc | −37 | 0.10 dB | 1.73 |
+
+### Sessions from before 0.13
+
+The repairs in 0.13 are audible, so a session saved with an earlier version
+opens with the sound it was made with. The display then shows
+**UPDATE SOUND** where the version is; a click moves that instance to the
+repaired sound, and another click (**UNDO UPDATE**) moves it back.
 
 ---
 
@@ -402,6 +421,7 @@ cmake --build build --target crest_shot --parallel
 src/dsp/Shaper.h        the five transfer curves, shared by the DSP and the curve display
 src/dsp/ColorStage.h    the analogue input stage and the DC blocker
 src/dsp/Quantizer.h     word length, dither, noise shaping
+src/dsp/PeakGuard.h     TP Safe: the ceiling between the samples
 src/dsp/Meters.h        lock free metering between the audio thread and the editor
 src/PluginProcessor.*   parameters, gain staging, oversampling, the audio chain
 src/dsp/ClipEnvelope.h  how long the clipper has been working, which drives Adapt

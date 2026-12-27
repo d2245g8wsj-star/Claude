@@ -141,7 +141,7 @@ void testQuantizer()
         quantizer.setParameters (word, crest::DitherType::off);
 
         const auto bits = crest::wordLengthBits (word);
-        const auto step = 2.0f / (float) (1u << (bits - 1));
+        const auto step = std::pow (2.0f, 1.0f - (float) bits);     // 2^bits codes from -1 to +1
 
         bool onGrid   = true;
         bool inRange  = true;
@@ -351,7 +351,8 @@ void testTransparencyAndLatency()
         const auto latency = processor.getLatencySamples();
 
         // With oversampling off and every control neutral there is no filter
-        // anywhere in the chain, so the output has to be the input. If this
+        // anywhere in the chain, so the output has to be the input, delayed by
+        // what TP SAFE looks ahead. If this
         // fails, nothing measured below it means anything.
         if (osIndex == 0)
         {
@@ -360,7 +361,7 @@ void testTransparencyAndLatency()
 
             for (int n = settle; n < settle + window; ++n)
             {
-                const auto difference = std::abs (buffer.getSample (0, n) - reference.getSample (0, n));
+                const auto difference = std::abs (buffer.getSample (0, n + latency) - reference.getSample (0, n));
 
                 if (difference > worst)
                 {
@@ -1291,6 +1292,238 @@ void testTruePeak()
     }
 }
 
+
+/** What 0.13 repaired, each measured from the outside so that a test cannot
+    share a mistake with the code. */
+struct Bench
+{
+    using Settings = std::vector<std::pair<const char*, float>>;
+
+    static constexpr double sampleRate = 48000.0;
+    static constexpr int    window     = 16384;     // bins are exact
+    static constexpr int    settle     = 24576;
+    static constexpr int    blockSize  = 256;
+
+    template <typename Signal, typename Hook>
+    static std::vector<float> run (const Settings& settings, Signal&& signal, Hook&& hook, bool earlier = false)
+    {
+        crest::CrestProcessor processor;
+        processor.setPlayConfigDetails (2, 2, sampleRate, blockSize);
+
+        for (auto [id, value] : Settings { { crest::pid::mode, 1.0f }, { crest::pid::knee, 0.0f }, { crest::pid::adapt, 0.0f },
+                                           { crest::pid::colour, 0.0f }, { crest::pid::harmonics, 0.0f }, { crest::pid::ceiling, 0.0f },
+                                           { crest::pid::sidechain, 15.0f }, { crest::pid::word, 0.0f } })
+            setParam (processor, id, value);
+
+        for (auto [id, value] : settings)
+            setParam (processor, id, value);
+
+        processor.setUsesEarlierSound (earlier);
+        processor.prepareToPlay (sampleRate, blockSize);
+
+        std::vector<float> out;
+        juce::MidiBuffer midi;
+
+        for (int start = 0; start < settle + window; start += blockSize)
+        {
+            hook (processor, start - settle);
+
+            juce::AudioBuffer<float> block (2, blockSize);
+            for (int n = 0; n < blockSize; ++n)
+                for (int ch = 0; ch < 2; ++ch)
+                    block.setSample (ch, n, (float) signal (start + n));
+
+            processor.processBlock (block, midi);
+
+            if (start >= settle)
+                out.insert (out.end(), block.getReadPointer (0), block.getReadPointer (0) + blockSize);
+        }
+
+        return out;
+    }
+
+    template <typename Signal>
+    static std::vector<float> run (const Settings& settings, Signal&& signal, bool earlier = false)
+    {
+        return run (settings, signal, [] (crest::CrestProcessor&, int) {}, earlier);
+    }
+
+    static auto sine (int bin, double level)
+    {
+        return [bin, level] (int n) { return level * std::sin (juce::MathConstants<double>::twoPi * bin * (double) n / window); };
+    }
+
+    static std::vector<double> spectrum (const std::vector<float>& x)
+    {
+        juce::dsp::FFT fft (14);
+        std::vector<float> data (2 * (size_t) window);
+        std::copy (x.begin(), x.end(), data.begin());
+        fft.performFrequencyOnlyForwardTransform (data.data());
+
+        std::vector<double> m (window / 2);
+        for (size_t i = 0; i < m.size(); ++i)
+            m[i] = data[i] * 2.0 / window;
+        return m;
+    }
+
+    static double db (double x) { return 20.0 * std::log10 (std::max (x, 1.0e-12)); }
+
+    /** Everything below 20 kHz that is not a harmonic, against the tone. */
+    static double aliasing (const std::vector<double>& m, int bin)
+    {
+        double sum = 0.0;
+        for (int i = 8; i < (int) (20000.0 / sampleRate * window); ++i)
+            if (i % bin != 0)
+                sum += m[(size_t) i] * m[(size_t) i];
+        return 10.0 * std::log10 (sum) - db (m[(size_t) bin]);
+    }
+
+    /** The largest step in the slope: what a click is. */
+    static double corner (const std::vector<float>& x)
+    {
+        auto worst = 0.0;
+        for (size_t n = 2; n < x.size(); ++n)
+            worst = std::max (worst, std::abs ((double) x[n] - 2.0 * x[n - 1] + x[n - 2]));
+        return db (worst);
+    }
+};
+
+void testRepairs()
+{
+    section ("What 0.13 repaired");
+
+    using namespace crest;
+
+    // --- bias, on a linked pair as well as on two channels of their own
+    for (float link : { 0.0f, 1.0f })
+    {
+        const auto m = Bench::spectrum (Bench::run ({ { pid::bias, 60.0f }, { pid::knee, 6.0f }, { pid::link, link } }, Bench::sine (75, 2.0)));
+        const auto second = Bench::db (m[150]) - Bench::db (m[75]);
+        check (second > -60.0, "bias gives no even harmonics with link " + juce::String (link, 0) + ": " + juce::String (second, 1) + " dBc");
+        std::cout << "  bias 60 %, link " << link << ": 2nd harmonic " << juce::String (second, 1) << " dBc" << std::endl;
+    }
+
+    // --- word length, read off the smallest step between two output values
+    for (auto [word, bits] : { std::pair { 1.0f, 24 }, std::pair { 2.0f, 20 }, std::pair { 3.0f, 16 } })
+    {
+        auto out = Bench::run ({ { pid::word, word }, { pid::dither, 0.0f }, { pid::os, 0.0f } }, Bench::sine (75, 0.01));
+        std::sort (out.begin(), out.end());
+
+        auto step = 1.0;
+        for (size_t i = 1; i < out.size(); ++i)
+            if (out[i] > out[i - 1])
+                step = std::min (step, (double) out[i] - out[i - 1]);
+
+        const auto measured = 1.0 - std::log2 (step);
+        check (std::abs (measured - bits) < 0.01, juce::String (bits) + " bit comes out as " + juce::String (measured, 2));
+    }
+
+    // --- shaped dither has less noise than plain where the ear is, not more
+    {
+        const auto noise = [] (float dither)
+        {
+            const auto m = Bench::spectrum (Bench::run ({ { pid::word, 3.0f }, { pid::dither, dither }, { pid::os, 0.0f } }, [] (int) { return 0.0; }));
+            double sum = 0.0;
+            for (int i = 7; i < 4000 * Bench::window / 48000; ++i) sum += m[(size_t) i] * m[(size_t) i] / 2.0;
+            return 10.0 * std::log10 (sum);
+        };
+
+        const auto plain = noise (1.0f), shaped = noise (2.0f);
+        check (shaped < plain - 10.0, "shaped dither: " + juce::String (shaped, 1) + " dBFS below 4 kHz against " + juce::String (plain, 1) + " for TPDF");
+        std::cout << "  16 bit noise below 4 kHz: TPDF " << juce::String (plain, 1) << ", SHAPED " << juce::String (shaped, 1) << " dBFS" << std::endl;
+    }
+
+    // --- TP SAFE keeps what the oversampling won, and holds between samples
+    juce::Random random (5);
+    std::vector<double> drums ((size_t) (Bench::settle + Bench::window));
+    auto smooth = 0.0;
+    for (size_t i = 0; i < drums.size(); ++i)
+    {
+        const auto t = std::fmod ((double) i / 48000.0, 0.25);
+        smooth += 0.6 * (random.nextDouble() * 2.0 - 1.0 - smooth);
+        drums[i] = 0.9 * std::exp (-t * 12.0) * std::sin (juce::MathConstants<double>::twoPi * (55.0 * t + 6.0 * (1.0 - std::exp (-t * 40.0))))
+                 + (0.8 * std::exp (-t * 30.0) + 0.25) * smooth;
+    }
+
+    for (int os = 0; os <= maxOversamplingStages; ++os)
+    {
+        const auto alias = [os] (bool earlier) { return Bench::aliasing (Bench::spectrum (Bench::run ({ { pid::os, (float) os } }, Bench::sine (1709, 2.0), earlier)), 1709); };
+        const auto now = alias (false), before = alias (true);
+
+        const auto over = [&] (bool earlier)
+        {
+            const auto out = Bench::run ({ { pid::os, (float) os }, { pid::ceiling, -1.0f }, { pid::input, 6.0f } }, [&] (int n) { return drums[(size_t) n]; }, earlier);
+            TruePeak meter;
+            meter.process (out.data(), 64);
+            return Bench::db (meter.process (out.data() + 64, (int) out.size() - 64)) + 1.0;
+        };
+
+        const auto peak = over (false), peakBefore = over (true);
+
+        if (os >= 2)
+            check (now < before - 9.0, juce::String (1 << os) + "x: aliasing with TP SAFE is " + juce::String (now, 1) + " dBc, was " + juce::String (before, 1));
+
+        check (peak < 0.3, juce::String (1 << os) + "x: true peak is " + juce::String (peak, 2) + " dB over the ceiling");
+
+        std::cout << "  " << (1 << os) << "x, TP SAFE: aliasing " << juce::String (now, 1) << " dBc (0.12: " << juce::String (before, 1)
+                  << "), true peak over the ceiling " << juce::String (peak, 2) << " dB (0.12: " << juce::String (peakBefore, 2) << ")" << std::endl;
+    }
+
+    // --- nothing clicks when it is switched, in the middle of a loud low tone
+    struct Move { const char* id; float from, to; };
+
+    for (auto [id, from, to] : { Move { pid::os, 2.0f, 4.0f }, Move { pid::os, 4.0f, 0.0f }, Move { pid::tpSafe, 1.0f, 0.0f },
+                                 Move { pid::bypass, 0.0f, 1.0f }, Move { pid::bypass, 1.0f, 0.0f }, Move { pid::colour, 0.0f, 100.0f },
+                                 Move { pid::mode, 0.0f, 3.0f }, Move { pid::bias, 0.0f, 80.0f }, Move { pid::link, 1.0f, 0.0f },
+                                 Move { pid::delta, 0.0f, 1.0f }, Move { pid::knee, 12.0f, 20.0f }, Move { pid::sidechain, 15.0f, 300.0f } })
+    {
+        const auto* moved = id;
+        const auto  value = to;
+        const auto  out = Bench::run ({ { pid::knee, 12.0f }, { pid::mode, 2.0f }, { id, from } }, Bench::sine (20, 1.4),
+                                      [moved, value] (CrestProcessor& p, int n) { if (n == 8192) setParam (p, moved, value); });
+        const auto worst = Bench::corner (out);
+
+        // A setting can have corners of its own, such as bass that is handed
+        // back and meets the ceiling. Only what the move adds is a click.
+        const auto settled = Bench::corner (Bench::run ({ { pid::knee, 12.0f }, { pid::mode, 2.0f }, { id, to } }, Bench::sine (20, 1.4)));
+        check (worst < std::max (-55.0, settled + 1.0), juce::String (id) + " " + juce::String (from, 0) + " to " + juce::String (to, 0) + " clicks: " + juce::String (worst, 1) + " dB");
+        std::cout << "  " << id << " " << from << " -> " << to << ": " << juce::String (worst, 1) << " dB (settled " << juce::String (settled, 1) << ")" << std::endl;
+    }
+
+    // --- a session from before keeps its sound until it is moved over
+    {
+        CrestProcessor fresh;
+        check (! fresh.isFromEarlierVersion() && ! fresh.usesEarlierSound(), "a new instance runs the current sound");
+
+        juce::MemoryBlock saved;
+        fresh.getStateInformation (saved);
+
+        CrestProcessor same;
+        same.setStateInformation (saved.getData(), (int) saved.getSize());
+        check (! same.isFromEarlierVersion() && ! same.usesEarlierSound(), "a session saved now opens with the current sound");
+
+        for (const char* version : { "0.9.0", "0.10.0", "0.12.0" })
+        {
+            juce::MemoryBlock data;
+            juce::File (INDIEWAVE_COMPAT_DIR).getChildFile ("state-" + juce::String (version) + ".bin").loadFileAsData (data);
+
+            CrestProcessor opened;
+            opened.setStateInformation (data.getData(), (int) data.getSize());
+            check (opened.isFromEarlierVersion() && opened.usesEarlierSound(), juce::String (version) + " opens with the sound it was made with");
+
+            opened.getStateInformation (saved);
+            CrestProcessor again;
+            again.setStateInformation (saved.getData(), (int) saved.getSize());
+            check (again.usesEarlierSound(), juce::String (version) + " keeps it when it is saved again");
+
+            opened.setUsesEarlierSound (false);
+            opened.getStateInformation (saved);
+            again.setStateInformation (saved.getData(), (int) saved.getSize());
+            check (! again.usesEarlierSound(), juce::String (version) + " stays moved over once it has been");
+        }
+    }
+}
+
 } // namespace
 
 int main()
@@ -1310,6 +1543,7 @@ int main()
     testSidechain();
     testBypassAndDelta();
     testTruePeak();
+    testRepairs();
     testStabilityAcrossConfigurations();
     testStateRoundTrip();
 

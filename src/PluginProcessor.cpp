@@ -6,6 +6,8 @@ namespace crest
 
 namespace
 {
+    const juce::Identifier soundProperty { "sound" };
+
     juce::String dbString (float value, int)
     {
         if (value <= -23.95f)
@@ -199,8 +201,6 @@ void CrestProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
                                                         preparedBlockSize);
     }
 
-    currentOversamplingIndex = -1;   // force the latency and colour update on the first block
-
     juce::dsp::ProcessSpec spec { sampleRate,
                                   static_cast<juce::uint32> (preparedBlockSize),
                                   static_cast<juce::uint32> (numChannels) };
@@ -208,12 +208,6 @@ void CrestProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
     dryDelay.prepare (spec);
     dryDelay.setMaximumDelayInSamples (2048);
     dryDelay.reset();
-
-    for (auto& c : colour)     c.prepare (sampleRate);
-    for (auto& l : lowSplit)   l.prepare (sampleRate);
-    for (auto& e : clipEnvelope) e.prepare (sampleRate);
-    for (auto& h : harmonics)    h.prepare (sampleRate);
-    for (auto& d : dcBlockers) d.prepare (sampleRate);
 
     for (size_t i = 0; i < quantizers.size(); ++i)
         quantizers[i].setSeed (static_cast<uint32_t> (i * 7919u + 13u));
@@ -230,6 +224,16 @@ void CrestProcessor::prepareToPlay (double sampleRate, int maximumExpectedSample
         s->reset (sampleRate, 0.02);
 
     mixAmount.reset (sampleRate, 0.02);
+    deltaNow .reset (sampleRate, 0.02);
+    bypassNow.reset (sampleRate, 0.01);
+
+    for (auto* s : shaping())
+        s->reset (sampleRate, 0.02);
+
+    // The host asks for the latency before it sends any audio. The first block
+    // looks again, and starts on the settings it finds rather than moving there.
+    applySetup (wantedSetup());
+    firstBlock = true;
 
     meters.clear();
 }
@@ -241,12 +245,8 @@ void CrestProcessor::releaseResources()
             o->reset();
 
     dryDelay.reset();
+    resetEngine();
 
-    for (auto& c : colour)     c.reset();
-    for (auto& l : lowSplit)   l.reset();
-    for (auto& e : clipEnvelope) e.reset();
-    for (auto& h : harmonics)    h.reset();
-    for (auto& d : dcBlockers) d.reset();
     for (auto& q : quantizers) q.reset();
 
     processedLoudness.reset();
@@ -297,12 +297,64 @@ float CrestProcessor::measureRoundTripGain (juce::dsp::Oversampling<float>& over
     return (measured > 0.5 && measured < 2.0) ? (float) (1.0 / measured) : 1.0f;
 }
 
-void CrestProcessor::updateOversamplingLatency()
+CrestProcessor::Setup CrestProcessor::wantedSetup() const
 {
-    const auto latency = oversamplers[static_cast<size_t> (currentOversamplingIndex)]->getLatencyInSamples();
+    return { juce::jlimit (0, maxOversamplingStages, osParam->getIndex()),
+             tpSafeParam->get(),
+             earlierSound.load() };
+}
+
+void CrestProcessor::setUsesEarlierSound (bool shouldUse)
+{
+    if (earlierSound.exchange (shouldUse) != shouldUse)
+        updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+void CrestProcessor::applySetup (const Setup& next)
+{
+    setup = next;
+
+    auto& oversampler = *oversamplers[static_cast<size_t> (setup.oversampling)];
+    oversampler.reset();
+
+    // The shaping lives in the oversampled domain, so its corner frequencies
+    // have to follow the rate it actually runs at.
+    const auto osRate = preparedSampleRate * static_cast<double> (1 << setup.oversampling);
+
+    for (auto& c : colour)       c.prepare (osRate);
+    for (auto& l : lowSplit)     l.prepare (osRate);
+    for (auto& e : clipEnvelope) e.prepare (osRate);
+    for (auto& h : harmonics)    h.prepare (osRate);
+    for (auto& d : dcBlockers)   d.prepare (setup.earlierSound ? preparedSampleRate : osRate);
+
+    peakGuard.reset();
+
+    const auto latency = oversampler.getLatencyInSamples()
+                       + (setup.peakGuard && ! setup.earlierSound ? (float) PeakGuard::latency : 0.0f);
 
     dryDelay.setDelay (latency);
     setLatencySamples (juce::roundToInt (latency));
+
+    const auto correction = oversamplingGain[static_cast<size_t> (setup.oversampling)];
+    osCorrection.setCurrentAndTargetValue (correction);
+    appliedOversamplingGain.store (correction, std::memory_order_relaxed);
+
+    warmUp = getLatencySamples() + 16;
+}
+
+void CrestProcessor::resetEngine()
+{
+    for (auto& o : oversamplers)
+        if (o != nullptr)
+            o->reset();
+
+    for (auto& c : colour)       c.reset();
+    for (auto& l : lowSplit)     l.reset();
+    for (auto& e : clipEnvelope) e.reset();
+    for (auto& h : harmonics)    h.reset();
+    for (auto& d : dcBlockers)   d.reset();
+
+    peakGuard.reset();
 }
 
 void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -321,70 +373,86 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     if (numChannels == 0 || numSamples == 0)
         return;
 
-    // ---------------------------------------------------------------- routing
-    const auto osIndex = juce::jlimit (0, maxOversamplingStages, osParam->getIndex());
+    const auto wanted = wantedSetup();
 
-    if (osIndex != currentOversamplingIndex)
+    updateTargets (numChannels);
+
+    if (firstBlock)
     {
-        currentOversamplingIndex = osIndex;
-        updateOversamplingLatency();
+        // Nothing has sounded yet, so there is nothing to move from.
+        if (! (wanted == setup))
+            applySetup (wanted);
 
-        // The colour stage lives in the oversampled domain, so its corner
-        // frequency has to follow the rate it actually runs at.
-        const auto osRate = preparedSampleRate * static_cast<double> (1 << osIndex);
-
-        for (auto& c : colour)
-            c.prepare (osRate);
-
-        for (auto& l : lowSplit)
-            l.prepare (osRate);
-
-        for (auto& e : clipEnvelope)
-            e.prepare (osRate);
-
-        for (auto& h : harmonics)
-            h.prepare (osRate);
-
-        dryDelay.reset();
+        snapSmoothers();
+        bypassNow.setCurrentAndTargetValue (bypassParameter->get() ? 1.0f : 0.0f);
+        fade       = 1.0f;
+        warmUp     = 0;
+        firstBlock = false;
     }
-
-    auto& oversampler = *oversamplers[static_cast<size_t> (osIndex)];
 
     // ------------------------------------------------------------- input meter
     for (int ch = 0; ch < numChannels; ++ch)
         meters.inputPeak[ch].push (buffer.getMagnitude (ch, 0, numSamples));
 
-    // -------------------------------------------------------- what to monitor
-    // ------------------------------------------------------------------ bypass
-    // Still runs through the delay line, so switching bypass does not shift the
-    // signal in time relative to the rest of the session.
-    if (bypassParameter->get())
+    // The block is taken in pieces where something changes within it: a setup
+    // is switched while the output is faded down, and the output stays down (or
+    // on the bypassed side) until the filters have filled up again.
+    const auto fadeSamples = juce::jmax (1, juce::roundToInt (preparedSampleRate * 0.005));
+
+    for (int start = 0; start < numSamples;)
     {
-        for (int n = 0; n < numSamples; ++n)
+        const auto switching = ! (wanted == setup);
+
+        if (switching && fade <= 0.0f)
         {
-            for (int ch = 0; ch < numChannels; ++ch)
-            {
-                auto* data = buffer.getWritePointer (ch);
-                dryDelay.pushSample (ch, data[n]);
-                data[n] = dryDelay.popSample (ch);
-            }
+            applySetup (wanted);
+            continue;
         }
 
-        pushOutputPeaks (buffer, numChannels);
+        if (bypassParameter->get())
+        {
+            bypassNow.setTargetValue (1.0f);
+        }
+        else if (engineIdle)
+        {
+            resetEngine();
+            snapSmoothers();
+            engineIdle = false;
+            warmUp     = getLatencySamples() + 16;
+        }
+        else if (warmUp == 0)
+        {
+            bypassNow.setTargetValue (0.0f);
+        }
 
-        meters.reduction.push (0.0f);
+        auto count = juce::jmin (numSamples - start, preparedBlockSize);
 
-        processedLoudness.process (buffer.getArrayOfReadPointers(), numChannels, numSamples);
-        publishLoudness();
-        return;
+        if (switching)        count = juce::jmin (count, juce::jmax (1, (int) std::ceil (fade * (float) fadeSamples)));
+        else if (warmUp > 0)  count = juce::jmin (count, warmUp);
+
+        juce::AudioBuffer<float> segment (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, count);
+
+        // Coming out of bypass the output is on the dry side while the filters
+        // fill, so only a switch of setup needs the silence.
+        const auto hold = switching || (warmUp > 0 && fade < 1.0f);
+        processSegment (segment, numChannels, hold ? 0.0f : 1.0f);
+
+        if (! switching)
+            warmUp = juce::jmax (0, warmUp - count);
+
+        start += count;
     }
 
-    // -------------------------------------------------------------- parameters
+    processedLoudness.process (buffer.getArrayOfReadPointers(), numChannels, numSamples);
+    publishLoudness();
+
+    pushOutputPeaks (buffer, numChannels);
+}
+
+void CrestProcessor::updateTargets (int numChannels)
+{
     const auto ceilingLin = juce::Decibels::decibelsToGain (ceilingParam->get());
     const auto inputLin   = juce::Decibels::decibelsToGain (inputParam->get());
-    const auto deltaOn    = deltaParam->get();
-    const auto linkOn     = linkParam->get() && numChannels == 2;
-    const auto tpSafeOn   = tpSafeParam->get();
 
     // Folding the ceiling into the gain staging keeps the shaper itself in a
     // fixed 0...1 domain: everything below 1.0 passes untouched, and 1.0 is the
@@ -393,42 +461,25 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     postGain  .setTargetValue (juce::jmax (1.0e-6f, ceilingLin));
     makeupGain.setTargetValue (autoGainParam->get() ? juce::jmax (1.0e-6f, 1.0f / inputLin) : 1.0f);
     trimGain  .setTargetValue (juce::Decibels::decibelsToGain (outputParam->get()));
-    osCorrection.setTargetValue (oversamplingGain[static_cast<size_t> (osIndex)]);
     mixAmount .setTargetValue (mixParam->get() * 0.01f);
+    deltaNow  .setTargetValue (deltaParam->get() ? 1.0f : 0.0f);
 
-    const auto mode      = static_cast<Mode> (modeParam->getIndex());
-    const auto biasAmount = biasParam->get() * 0.01f;
-    const auto baseKnee   = kneeParam->get();          // dB below the ceiling
-    const auto adaptation = adaptParam->get() * 0.01f;
-    const auto adaptive   = adaptation > 1.0e-4f;
+    kneeNow     .setTargetValue (kneeParam->get());          // dB below the ceiling
+    adaptNow    .setTargetValue (adaptParam->get() * 0.01f);
+    biasNow     .setTargetValue (biasParam->get() * 0.01f);
+    colourNow   .setTargetValue (colourParam->get() * 0.01f);
+    harmonicsNow.setTargetValue (harmonicsParam->get() * 0.01f);
+    seriesNow   .setTargetValue (seriesParam->get() * 0.01f);
+    linkNow     .setTargetValue (linkParam->get() && numChannels == 2 ? 1.0f : 0.0f);
 
-    shaper.setParameters (mode, baseKnee, biasAmount);
-
-    // The envelope is driven against the *unadapted* threshold, so the
-    // adaptation cannot feed back into its own trigger.
-    const auto triggerLevel = juce::jmin (shaper.thresholdPos, shaper.thresholdNeg);
-
-    // Knee is the corner for sustained material, which is where a corner can
-    // actually be heard. Adapt pulls transients back towards a square one,
-    // because a few samples taken squarely off a peak are inaudible and keep
-    // the punch that a rounded corner would smear.
-    const auto adaptedKnee = [baseKnee, adaptation] (float shapedDensity)
+    // One change of character at a time: a second one waits for the first.
+    if (const auto next = static_cast<Mode> (modeParam->getIndex()); next != mode && ! modeNow.isSmoothing())
     {
-        return baseKnee * (1.0f - adaptation * (1.0f - shapedDensity));
-    };
-
-    const auto harmonicAmount = harmonicsParam->get() * 0.01f;
-
-    for (auto& h : harmonics)
-        h.setParameters (harmonicAmount, seriesParam->get() * 0.01f);
-
-    displayThresholdPos.store (shaper.thresholdPos, std::memory_order_relaxed);
-    displayThresholdNeg.store (shaper.thresholdNeg, std::memory_order_relaxed);
-
-    const auto colourAmount = colourParam->get() * 0.01f;
-
-    for (auto& c : colour)
-        c.setAmount (colourAmount);
+        previousMode = mode;
+        mode         = next;
+        modeNow.setCurrentAndTargetValue (0.0f);
+        modeNow.setTargetValue (1.0f);
+    }
 
     // The sidechain runs on the clipper's difference signal, so it is only ever
     // fed something non-zero while the clipper is actually working.
@@ -436,16 +487,16 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     const auto sidechainOn = sidechainHz >= sidechainOffBelowHz;
 
     if (sidechainOn)
-    {
-        if (! sidechainActive)
-            for (auto& l : lowSplit)
+        for (auto& l : lowSplit)
+        {
+            if (! sidechainActive)
                 l.reset();
 
-        for (auto& l : lowSplit)
             l.setCutoff (sidechainHz);
-    }
+        }
 
-    sidechainActive = sidechainOn;
+    sidechainNow.setTargetValue (sidechainOn ? 1.0f : 0.0f);
+    sidechainActive = sidechainOn || sidechainNow.getCurrentValue() > 0.0f;
     sidechainRunning.store (sidechainOn, std::memory_order_relaxed);
 
     // Only the asymmetric paths can produce an offset. With bias and colour at
@@ -458,23 +509,106 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     // Harmonics are deliberately absent from this test: the stage removes the
     // offset from its own output, so the main path never needs a high pass on
     // its account and keeps its phase response untouched.
-    const auto needsDcBlocker = std::abs (biasParam->get()) > 0.01f || colourAmount > 0.0001f;
+    const auto needsDcBlocker = std::abs (biasParam->get()) > 0.01f || colourParam->get() > 0.01f;
 
     if (needsDcBlocker && ! dcBlockerActive)
         for (auto& d : dcBlockers)
             d.reset();
 
-    dcBlockerActive = needsDcBlocker;
-    dcBlockerRunning.store (needsDcBlocker, std::memory_order_relaxed);
-    appliedOversamplingGain.store (oversamplingGain[static_cast<size_t> (osIndex)],
-                                   std::memory_order_relaxed);
+    // Once it has run it goes on until the offset it was holding has died away,
+    // because letting go of it at once is a step in the output.
+    if (needsDcBlocker)
+        dcTail = juce::roundToInt (preparedSampleRate * 0.5);
+
+    dcBlockerActive = needsDcBlocker || dcTail > 0;
+    dcBlockerRunning.store (dcBlockerActive, std::memory_order_relaxed);
+}
+
+void CrestProcessor::snapSmoothers()
+{
+    for (auto* s : { &preGain, &postGain, &makeupGain, &trimGain })
+        s->setCurrentAndTargetValue (s->getTargetValue());
+
+    for (auto* s : { &mixAmount, &deltaNow })
+        s->setCurrentAndTargetValue (s->getTargetValue());
+
+    mode = previousMode = static_cast<Mode> (modeParam->getIndex());
+    modeNow.setCurrentAndTargetValue (1.0f);
+
+    for (auto* s : shaping())
+        s->setCurrentAndTargetValue (s->getTargetValue());
+}
+
+/** Brings everything the shaping controls set to where they are now. */
+void CrestProcessor::updateShapers()
+{
+    const auto bias = biasNow.getCurrentValue();
+
+    for (auto& s : shapers)
+    {
+        s.setTransition (previousMode, modeNow.getCurrentValue());
+        s.setParameters (mode, kneeNow.getCurrentValue(), bias);
+    }
+
+    // The envelope is driven against the *unadapted* threshold, so the
+    // adaptation cannot feed back into its own trigger.
+    triggerLevel = juce::jmin (shapers[0].thresholdPos, shapers[0].thresholdNeg);
+
+    for (auto& c : colour)
+        c.setAmount (colourNow.getCurrentValue());
+
+    for (auto& h : harmonics)
+        h.setParameters (harmonicsNow.getCurrentValue(), seriesNow.getCurrentValue());
+}
+
+void CrestProcessor::processSegment (juce::AudioBuffer<float>& buffer, int numChannels, float fadeTarget)
+{
+    const auto numSamples = buffer.getNumSamples();
+    const auto fadeStep   = (float) (1.0 / (preparedSampleRate * 0.005));
+
+    const auto nextFade = [this, fadeTarget, fadeStep]
+    {
+        fade = fadeTarget > fade ? juce::jmin (fadeTarget, fade + fadeStep)
+                                 : juce::jmax (fadeTarget, fade - fadeStep);
+        return fade * fade * (3.0f - 2.0f * fade);     // no corners at either end
+    };
+
+    // ------------------------------------------------------------------ bypass
+    // Still runs through the delay line, so switching bypass does not shift the
+    // signal in time relative to the rest of the session.
+    if (bypassParameter->get() && bypassNow.getCurrentValue() >= 1.0f)
+    {
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const auto f = nextFade();
+
+            for (int ch = 0; ch < numChannels; ++ch)
+            {
+                auto* data = buffer.getWritePointer (ch);
+                dryDelay.pushSample (ch, data[n]);
+                data[n] = dryDelay.popSample (ch) * f;
+            }
+        }
+
+        meters.reduction.push (0.0f);
+        engineIdle = true;
+        return;
+    }
+
+    const auto earlier  = setup.earlierSound;
+    const auto guarding = setup.peakGuard;
 
     for (auto& q : quantizers)
         q.setParameters (static_cast<WordLength> (wordParam->getIndex()),
-                         static_cast<DitherType> (ditherParam->getIndex()));
+                         static_cast<DitherType> (ditherParam->getIndex()), setup.earlierSound);
+
+    updateShapers();
+
+    displayThresholdPos.store (shapers[0].thresholdPos, std::memory_order_relaxed);
+    displayThresholdNeg.store (shapers[0].thresholdNeg, std::memory_order_relaxed);
 
     // --------------------------------------------------------------- dry copy
-    dryBuffer    .setSize (numChannels, numSamples, false, false, true);
+    dryBuffer.setSize (numChannels, numSamples, false, false, true);
 
     for (int ch = 0; ch < numChannels; ++ch)
         dryBuffer.copyFrom (ch, 0, buffer, ch, 0, numSamples);
@@ -512,115 +646,122 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                                         static_cast<size_t> (numChannels),
                                         static_cast<size_t> (numSamples));
 
-    auto osBlock = oversampler.processSamplesUp (block);
+    auto& oversampler = *oversamplers[static_cast<size_t> (setup.oversampling)];
+    auto  osBlock     = oversampler.processSamplesUp (block);
 
-    const auto numOsSamples = static_cast<int> (osBlock.getNumSamples());
+    const auto factor = 1 << setup.oversampling;
+    const auto count  = static_cast<size_t> (numChannels);
+
+    std::array<float*, 2> samples { osBlock.getChannelPointer (0),
+                                    numChannels == 2 ? osBlock.getChannelPointer (1) : nullptr };
 
     float frameDrive     = 0.0f;
     float frameReduction = 0.0f;
-    bool  litL = false, litR = false;
+    std::array<bool, 2> lit { false, false };
 
-    if (linkOn)
+    for (int n = 0; n < numSamples; ++n)
     {
-        auto* left  = osBlock.getChannelPointer (0);
-        auto* right = osBlock.getChannelPointer (1);
+        // Every control glides, a step at a time at the host's rate.
+        auto moving = false;
 
-        for (int n = 0; n < numOsSamples; ++n)
+        for (auto* s : shaping())
+            moving = moving || s->isSmoothing();
+
+        if (moving)
         {
-            const auto rawL = colour[0].process (left[n]);
-            const auto rawR = colour[1].process (right[n]);
+            for (auto* s : shaping())
+                s->getNextValue();
 
-            // The envelope reads the pair before the harmonics are added, so
-            // the stage it scales cannot feed back into its own trigger.
-            const auto density = ClipEnvelope::shape (clipEnvelope[0].process (
-                juce::jmax (std::abs (rawL), std::abs (rawR)) > triggerLevel));
-
-            const auto l = harmonics[0].process (rawL, density);
-            const auto r = harmonics[1].process (rawR, density);
-
-            // Clipping the loudest of the pair and applying the resulting gain
-            // to both keeps the stereo image where it was; clipping the two
-            // channels independently pulls hard-panned peaks toward the centre.
-            const auto peak = juce::jmax (std::abs (l), std::abs (r));
-
-            if (adaptive)
-                shaper.setParameters (mode, adaptedKnee (density), biasAmount);
-
-            auto gain = 1.0f;
-
-            if (peak > 1.0e-9f)
-            {
-                gain = shaper.process (peak) / peak;
-
-                frameDrive     = juce::jmax (frameDrive, peak);
-                frameReduction = juce::jmax (frameReduction, 1.0f - gain);
-
-                if (gain < 0.999f)
-                {
-                    litL = litL || std::abs (l) > 1.0e-9f;
-                    litR = litR || std::abs (r) > 1.0e-9f;
-                }
-            }
-
-            auto outL = l * gain;
-            auto outR = r * gain;
-
-            if (sidechainActive)
-            {
-                // Hand back the low frequency part of what was just removed.
-                outL += lowSplit[0].process (l - outL);
-                outR += lowSplit[1].process (r - outR);
-            }
-
-            left[n]  = outL;
-            right[n] = outR;
+            updateShapers();
         }
-    }
-    else
-    {
-        for (int ch = 0; ch < numChannels; ++ch)
+
+        const auto link       = linkNow.getCurrentValue();
+        const auto baseKnee   = kneeNow.getCurrentValue();
+        const auto adaptation = adaptNow.getCurrentValue();
+        const auto sidechain  = sidechainNow.getCurrentValue();
+        const auto bias       = biasNow.getCurrentValue();
+
+        for (int k = n * factor; k < (n + 1) * factor; ++k)
         {
-            auto* samples = osBlock.getChannelPointer (static_cast<size_t> (ch));
+            std::array<float, 2> raw {}, x {}, gain { 1.0f, 1.0f };
 
-            for (int n = 0; n < numOsSamples; ++n)
+            for (size_t ch = 0; ch < count; ++ch)
+                raw[ch] = colour[ch].process (samples[ch][k]);
+
+            // Linked, the pair is judged as one. The envelopes read it before
+            // the harmonics are added, so the stage they scale cannot feed back
+            // into its own trigger.
+            const auto loudest = juce::jmax (std::abs (raw[0]), std::abs (raw[1]));
+
+            for (size_t ch = 0; ch < count; ++ch)
             {
-                const auto raw = colour[static_cast<size_t> (ch)].process (samples[n]);
+                const auto density = ClipEnvelope::shape (clipEnvelope[ch].process (
+                    (link > 0.5f ? loudest : std::abs (raw[ch])) > triggerLevel));
 
-                const auto density = ClipEnvelope::shape (
-                    clipEnvelope[static_cast<size_t> (ch)].process (std::abs (raw) > triggerLevel));
+                x[ch] = harmonics[ch].process (raw[ch], density);
 
-                const auto x = harmonics[static_cast<size_t> (ch)].process (raw, density);
+                // Knee is the corner for sustained material, which is where a
+                // corner can actually be heard. Adapt pulls transients back
+                // towards a square one, because a few samples taken squarely
+                // off a peak are inaudible and keep the punch that a rounded
+                // corner would smear.
+                if (adaptation > 1.0e-4f)
+                    shapers[ch].setParameters (mode, baseKnee * (1.0f - adaptation * (1.0f - density)), bias);
 
-                if (adaptive)
-                    shaper.setParameters (mode, adaptedKnee (density), biasAmount);
+                // Each side of the wave has its own threshold, so the sign goes
+                // in with it. Before 0.13 a linked pair went in without, and
+                // bias lost its even harmonics.
+                const auto in = earlier && link > 0.5f ? std::abs (x[ch]) : x[ch];
 
-                const auto y = shaper.process (x);
+                if (std::abs (in) > 1.0e-9f)
+                    gain[ch] = shapers[ch].process (in) / in;
+            }
 
-                const auto magnitude = std::abs (x);
+            // The lower of the two gains goes to both, which keeps the stereo
+            // image where it was; clipping the two channels independently pulls
+            // hard-panned peaks toward the centre.
+            const auto shared = juce::jmin (gain[0], gain[1]);
 
-                if (magnitude > 1.0e-9f)
+            for (size_t ch = 0; ch < count; ++ch)
+            {
+                const auto g = gain[ch] + (shared - gain[ch]) * link;
+
+                frameDrive     = juce::jmax (frameDrive, std::abs (x[ch]));
+                frameReduction = juce::jmax (frameReduction, 1.0f - g);
+                lit[ch]        = lit[ch] || (g < 0.999f && std::abs (x[ch]) > 1.0e-9f);
+
+                auto y = x[ch] * g;
+
+                // Hand back the low frequency part of what was just removed.
+                if (sidechainActive)
+                    y += sidechain * lowSplit[ch].process (x[ch] - y);
+
+                if (! earlier)
                 {
-                    frameDrive     = juce::jmax (frameDrive, magnitude);
-                    frameReduction = juce::jmax (frameReduction, 1.0f - std::abs (y) / magnitude);
+                    if (dcBlockerActive)
+                        y = dcBlockers[ch].process (y);
 
-                    if (std::abs (y) < magnitude * 0.999f)
-                        (ch == 0 ? litL : litR) = true;
+                    // What the sidechain and the high pass lifted over the
+                    // ceiling comes off here, where it does not fold back.
+                    if (guarding)
+                        y = juce::jlimit (-1.0f, 1.0f, y);
                 }
 
-                samples[n] = sidechainActive
-                                 ? y + lowSplit[static_cast<size_t> (ch)].process (x - y)
-                                 : y;
+                samples[ch][k] = y;
             }
         }
     }
 
     oversampler.processSamplesDown (block);
 
+    dcTail = juce::jmax (0, dcTail - numSamples);
+
     {
-        const auto density = ClipEnvelope::shape (clipEnvelope[0].value());
+        const auto density    = ClipEnvelope::shape (clipEnvelope[0].value());
+        const auto adaptation = adaptNow.getCurrentValue();
 
         displayDensity.store (density, std::memory_order_relaxed);
-        displayKnee.store (adaptive ? adaptedKnee (density) : baseKnee, std::memory_order_relaxed);
+        displayKnee.store (kneeNow.getCurrentValue() * (1.0f - adaptation * (1.0f - density)), std::memory_order_relaxed);
     }
 
     {
@@ -640,8 +781,8 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     meters.driveMagnitude.push (frameDrive);
     meters.reduction.push (frameReduction);
 
-    if (litL) meters.clipLightL.store (true, std::memory_order_relaxed);
-    if (litR) meters.clipLightR.store (true, std::memory_order_relaxed);
+    if (lit[0]) meters.clipLightL.store (true, std::memory_order_relaxed);
+    if (lit[1]) meters.clipLightR.store (true, std::memory_order_relaxed);
 
     // ------------------------------------------------------------- output side
     for (int n = 0; n < numSamples; ++n)
@@ -649,44 +790,51 @@ void CrestProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         const auto post       = postGain.getNextValue();
         const auto correction = osCorrection.getNextValue();
         const auto makeup     = makeupGain.getNextValue();
-        const auto trim   = trimGain.getNextValue();
-        const auto mix    = mixAmount.getNextValue();
+        const auto trim       = trimGain.getNextValue();
+        const auto mix        = mixAmount.getNextValue();
+        const auto delta      = deltaNow.getNextValue();
+        const auto bypassed   = bypassNow.getNextValue();
+        const auto f          = nextFade();
+
+        std::array<float, 2> wet {};
 
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            auto* data = buffer.getWritePointer (ch);
+            auto& w = wet[static_cast<size_t> (ch)];
+            w = buffer.getReadPointer (ch)[n];
 
-            auto wet = dcBlockerActive ? dcBlockers[static_cast<size_t> (ch)].process (data[n])
-                                       : data[n];
+            if (earlier && dcBlockerActive)
+                w = dcBlockers[static_cast<size_t> (ch)].process (w);
 
-            wet *= correction;
+            w *= correction;
 
-            // The band limited downsampling filter can ring a hair past the
-            // ceiling; this catches the overshoot at the base rate, where the
-            // host's true peak meter will see it. It sits after the gain
-            // correction so that the clamp and the ceiling are the same number.
-            if (tpSafeOn)
-                wet = juce::jlimit (-1.0f, 1.0f, wet);
+            if (earlier && guarding)
+                w = juce::jlimit (-1.0f, 1.0f, w);
+        }
 
-            wet *= post * makeup;
+        // The filter on the way down rings past the ceiling. This takes that
+        // back, between the samples as well as on them. It sits after the gain
+        // correction so that its limit and the ceiling are the same number.
+        if (guarding && ! earlier)
+            peakGuard.process (wet.data(), numChannels, linkNow.getTargetValue() > 0.5f);
+
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            const auto w = wet[static_cast<size_t> (ch)] * post * makeup;
 
             dryDelay.pushSample (ch, dryBuffer.getSample (ch, n));
             const auto dry = dryDelay.popSample (ch);
 
-            auto out = deltaOn ? (wet - dry)
-                               : (dry + (wet - dry) * mix);
+            auto out = dry + (w - dry) * mix;
 
-            out *= trim;
+            if (delta > 0.0f)
+                out += ((w - dry) - out) * delta;
 
-            data[n] = quantizers[static_cast<size_t> (ch)].process (out);
+            out = quantizers[static_cast<size_t> (ch)].process (out * trim * f);
+
+            buffer.getWritePointer (ch)[n] = bypassed > 0.0f ? out + (dry * f - out) * bypassed : out;
         }
     }
-
-    // ------------------------------------------------------------- loudness
-    processedLoudness.process (buffer.getArrayOfReadPointers(), numChannels, numSamples);
-    publishLoudness();
-
-    pushOutputPeaks (buffer, numChannels);
 }
 
 void CrestProcessor::pushOutputPeaks (const juce::AudioBuffer<float>& buffer, int numChannels)
@@ -717,6 +865,8 @@ void CrestProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto state = apvts.copyState(); state.isValid())
     {
+        state.setProperty (soundProperty, usesEarlierSound() ? 1 : 2, nullptr);
+
         juce::MemoryOutputStream stream (destData, false);
         state.writeToStream (stream);
     }
@@ -726,8 +876,16 @@ void CrestProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     auto tree = juce::ValueTree::readFromData (data, static_cast<size_t> (sizeInBytes));
 
-    if (tree.isValid() && tree.hasType (apvts.state.getType()))
-        apvts.replaceState (tree);
+    if (! tree.isValid() || ! tree.hasType (apvts.state.getType()))
+        return;
+
+    // 1 is the sound up to 0.12, 2 that of 0.13. Before 0.13 nothing was
+    // written, so a state without a number is one of those.
+    const auto earlier = (int) tree.getProperty (soundProperty, 1) < 2;
+
+    apvts.replaceState (tree);
+    earlierSession = earlier;
+    earlierSound   = earlier;
 }
 
 } // namespace crest

@@ -242,6 +242,49 @@ void CrestEditor::Key::paintButton (juce::Graphics& g, bool highlighted, bool do
 
 // ---------------------------------------------------------------------------
 
+CrestEditor::SoundKey::SoundKey (CrestProcessor& p)
+    : juce::Button ("Sound"),
+      processor (p),
+      font (juce::FontOptions (juce::Typeface::createSystemTypefaceFor (CrestPanelData::figures_ttf,
+                                                                        CrestPanelData::figures_ttfSize)))
+{
+    font = font.withPointHeight (10.0f);
+
+    // Over the version, which it replaces.
+    setBounds (1452, 220, 96, 20);
+    refresh();
+}
+
+void CrestEditor::SoundKey::clicked()
+{
+    processor.setUsesEarlierSound (! processor.usesEarlierSound());
+    refresh();
+}
+
+void CrestEditor::SoundKey::refresh()
+{
+    const auto earlier = processor.usesEarlierSound();
+    const auto label = earlier ? juce::String ("UPDATE SOUND") : juce::String ("UNDO UPDATE");
+
+    setVisible (processor.isFromEarlierVersion());
+
+    if (label != getButtonText())
+    {
+        setButtonText (label);
+        setTooltip (earlier ? "This session keeps the sound it was made with. Click for the repaired sound of 0.13"
+                            : "Click for the sound this session was made with");
+    }
+}
+
+void CrestEditor::SoundKey::paintButton (juce::Graphics& g, bool highlighted, bool)
+{
+    g.setFont (font);
+    g.setColour (highlighted ? panel::warm : panel::amber);
+    g.drawSingleLineText (getButtonText(), getWidth() - 4, 13, juce::Justification::right);
+}
+
+// ---------------------------------------------------------------------------
+
 CrestEditor::Meter::Meter (CrestProcessor& p, Plates& pl)
     : processor (p),
       plates (pl),
@@ -320,7 +363,7 @@ void CrestEditor::Meter::refresh()
     latency = juce::String (processor.getSampleRate() / 1000.0, 1) + " kHz    LATENCY " + juce::String (processor.getLatencySamples());
 
     // Nothing is drawn again while nothing moves.
-    juce::String showing = texts.joinIntoString ("|") + latency + juce::String (ceiling, 4);
+    juce::String showing = texts.joinIntoString ("|") + latency + (processor.isFromEarlierVersion() ? "e" : "") + juce::String (ceiling, 4);
     for (const auto& row : rows)
         showing << "|" << juce::roundToInt (row.level * 2000.0f) << "|" << juce::roundToInt (row.hold * 2000.0f);
 
@@ -397,7 +440,8 @@ void CrestEditor::Meter::paint (juce::Graphics& g)
         write (texts[3], 1460.0f, 176.0f, 22.0f, panel::amber);
         write (texts[4], 1544.0f, 176.0f, 22.0f, panel::amber);
         write (latency,  1304.0f, 230.0f, 10.0f, panel::dim, false);
-        write (version,  1544.0f, 230.0f, 10.0f, panel::dim);
+        if (! processor.isFromEarlierVersion())
+            write (version, 1544.0f, 230.0f, 10.0f, panel::dim);
     }
 }
 
@@ -406,6 +450,7 @@ void CrestEditor::Meter::paint (juce::Graphics& g)
 CrestEditor::Face::Face (CrestProcessor& p)
     : processor (p),
       meter (p, plates),
+      sound (p),
       waveform (p.waveform),
       scope (p.apvts, p.meters, p.displayKnee)
 {
@@ -437,11 +482,15 @@ CrestEditor::Face::Face (CrestProcessor& p)
 
     for (auto& c : controls)
         addAndMakeVisible (*c);
+
+    addChildComponent (sound);
+    sound.refresh();
 }
 
 void CrestEditor::Face::refresh()
 {
     meter.refresh();
+    sound.refresh();
 
     if (plates.settle())
         repaint();

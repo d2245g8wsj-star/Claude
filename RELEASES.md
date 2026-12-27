@@ -112,6 +112,13 @@ separated by spaces. It deletes each release together with its tag.
 ## Changes
 
 ### Crest
+- **0.13.0** (test build, not released) - Repairs in the audio path. Bias gives
+  even harmonics on a linked pair too; Word 24, 20 and 16 are 24, 20 and 16 bit
+  (each was one bit short); Shaped dither lowers the noise where the ear is
+  instead of raising it; TP Safe holds true peaks and no longer folds the
+  clipping back, at 143 samples of latency; switching oversampling, bypass and
+  the rest no longer clicks. Same parameters. Sessions from before keep the
+  sound they were made with until moved over with a click on the display.
 - **0.12.0** (test build, not released) - The gold panel: a rendered faceplate
   with a wide LED meter for IN, OUT and CLIP, peak hold and a mark at the
   ceiling, large figures for the true peak and the clipping, loudness beside

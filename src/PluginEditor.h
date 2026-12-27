@@ -79,6 +79,22 @@ private:
         juce::ParameterAttachment attachment;
     };
 
+    /** Shown in a session from before 0.13 only: which sound it is running,
+        and the way over to the other. */
+    class SoundKey final : public juce::Button
+    {
+    public:
+        explicit SoundKey (CrestProcessor&);
+
+        void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+        void clicked() override;
+        void refresh();
+
+    private:
+        CrestProcessor& processor;
+        juce::Font font;
+    };
+
     /** The LED rows and the figures beside them. */
     class Meter final : public juce::Component
     {
@@ -121,6 +137,7 @@ private:
         Plates plates;
         std::vector<std::unique_ptr<juce::Component>> controls;
         Meter meter;
+        SoundKey sound;
         panel::Waveform waveform;
         panel::Scope scope;
         bool powered { true };

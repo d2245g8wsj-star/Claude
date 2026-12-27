@@ -13,6 +13,7 @@
 #include "dsp/WaveformTap.h"
 #include "dsp/Meters.h"
 #include "dsp/TruePeak.h"
+#include "dsp/PeakGuard.h"
 
 namespace crest
 {
@@ -82,6 +83,13 @@ public:
 
     juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParameter; }
 
+    /** 0.13 repaired parts of the audio path, and a repair is audible. A
+        session saved before it opens with the arithmetic it was made with,
+        and keeps it until it is moved over from the panel. */
+    bool isFromEarlierVersion() const noexcept { return earlierSession.load(); }
+    bool usesEarlierSound() const noexcept     { return earlierSound.load(); }
+    void setUsesEarlierSound (bool);
+
     juce::AudioProcessorValueTreeState apvts;
     MeterSource                        meters;
     WaveformTap                        waveform;
@@ -121,7 +129,27 @@ private:
         return p;
     }
 
-    void updateOversamplingLatency();
+    /** What cannot change while sound is passing: these move the latency, or
+        replace the arithmetic. A change fades out, switches, and fades in. */
+    struct Setup
+    {
+        int  oversampling { 0 };
+        bool peakGuard    { false };
+        bool earlierSound { false };
+
+        bool operator== (const Setup& o) const noexcept
+        {
+            return oversampling == o.oversampling && peakGuard == o.peakGuard && earlierSound == o.earlierSound;
+        }
+    };
+
+    Setup wantedSetup() const;
+    void applySetup (const Setup&);
+    void resetEngine();
+    void updateTargets (int numChannels);
+    void snapSmoothers();
+    void updateShapers();
+    void processSegment (juce::AudioBuffer<float>&, int numChannels, float fadeTarget);
     void publishLoudness();
     void pushOutputPeaks (const juce::AudioBuffer<float>&, int numChannels);
 
@@ -153,7 +181,8 @@ private:
     // One oversampler per factor, all prepared up front, so switching the
     // selector never allocates on the audio thread.
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, maxOversamplingStages + 1> oversamplers;
-    int currentOversamplingIndex { 0 };
+    Setup setup;
+    bool  firstBlock { true };
 
     /** Reciprocal passband gain of each oversampler, measured once at prepare
         time. Cascaded half band filters lose a few hundredths of a dB, and the
@@ -164,7 +193,8 @@ private:
     using DryDelay = juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd>;
     DryDelay dryDelay { 1024 };
 
-    Shaper                   shaper;
+    std::array<Shaper, 2>    shapers;
+    PeakGuard                peakGuard;
     std::array<ColorStage, 2> colour;
     std::array<LowSplit, 2>   lowSplit;
     std::array<ClipEnvelope, 2>  clipEnvelope;
@@ -179,6 +209,24 @@ private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mixAmount { 1.0f };
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> trimGain { 1.0f };
 
+    using Linear = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>;
+    Linear kneeNow, adaptNow, biasNow, colourNow, harmonicsNow, seriesNow,
+           sidechainNow, linkNow, deltaNow, bypassNow, modeNow;
+
+    std::array<Linear*, 9> shaping() noexcept
+    {
+        return { &kneeNow, &adaptNow, &biasNow, &colourNow, &harmonicsNow,
+                 &seriesNow, &sidechainNow, &linkNow, &modeNow };
+    }
+
+    Mode mode { Mode::glass }, previousMode { Mode::glass };
+    float triggerLevel { 1.0f };
+
+    float fade { 1.0f };          // the dip around a change of setup
+    int   warmUp { 0 };           // samples until the filters are full again
+    bool  engineIdle { false };   // bypassed, and not being run
+    int   dcTail { 0 };           // samples the high pass still has to run
+
     juce::AudioBuffer<float> dryBuffer, waveformInput;
 
     LoudnessMeter processedLoudness;
@@ -186,6 +234,8 @@ private:
 
     bool dcBlockerActive { false };
     bool sidechainActive { false };
+
+    std::atomic<bool> earlierSound { false }, earlierSession { false };
 
     double preparedSampleRate { 44100.0 };
     int    preparedBlockSize  { 512 };

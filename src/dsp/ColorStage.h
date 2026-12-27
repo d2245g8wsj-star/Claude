@@ -82,25 +82,26 @@ class DCBlocker
 public:
     void prepare (double sampleRate) noexcept
     {
-        coeff = static_cast<float> (1.0 - (2.0 * 3.14159265358979323846 * 5.0 / sampleRate));
-        coeff = std::clamp (coeff, 0.9f, 0.99999f);
+        coeff = std::clamp (1.0 - (2.0 * 3.14159265358979323846 * 5.0 / sampleRate), 0.9, 0.99999);
         reset();
     }
 
-    void reset() noexcept { x1 = y1 = 0.0f; }
+    void reset() noexcept { x1 = y1 = 0.0; }
 
     float process (float x) noexcept
     {
-        const auto y = x - x1 + coeff * y1;
+        const auto y = (double) x - x1 + coeff * y1;
         x1 = x;
         y1 = y;
-        return y;
+        return static_cast<float> (y);
     }
 
 private:
-    float coeff { 0.999f };
-    float x1    { 0.0f };
-    float y1    { 0.0f };
+    // Double: at sixteen times the rate the pole sits so close to one that a
+    // float would round the corner frequency.
+    double coeff { 0.999 };
+    double x1    { 0.0 };
+    double y1    { 0.0 };
 };
 
 } // namespace crest

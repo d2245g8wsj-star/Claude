@@ -1,7 +1,10 @@
 # Crest: voorstel voor code en klank
 
+**Stand: deel 1 is uitgevoerd in 0.13.0 (testbuild).** Deel 2 en 3 zijn nog een
+voorstel.
+
 Gemeten aan Crest 0.12.0 (de audiocode is die van 0.10.0), 48 kHz, tenzij anders
-vermeld. Er is nog niets aangepast. "Prototype" is een offline berekening met
+vermeld. "Prototype" is een offline berekening met
 ideale filters; de plugin zelf zal daar iets onder blijven.
 
 ## 1. Fouten

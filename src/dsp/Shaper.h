@@ -126,14 +126,37 @@ struct Shaper
 
         // A fully closed knee is a plain hard clip; guard the division too.
         const auto y = range < 1.0e-5f ? 1.0f
-                                       : t + range * kneeFunction (mode, (a - t) / range);
+                                       : t + range * knee ((a - t) / range);
 
         return negative ? -y : y;
     }
 
+    /** Moving from one character to another passes through the curves between
+        them. Every mixture of two knees is itself a knee, so the ceiling and
+        the untouched region hold on the way. */
+    void setTransition (Mode from, float progress) noexcept
+    {
+        previous = from;
+        blend    = progress;
+    }
+
     Mode  mode         { Mode::glass };
+    Mode  previous     { Mode::glass };
+    float blend        { 1.0f };
     float thresholdPos { 1.0f };
     float thresholdNeg { 1.0f };
+
+private:
+    float knee (float u) const noexcept
+    {
+        const auto y = kneeFunction (mode, u);
+
+        if (blend >= 1.0f)
+            return y;
+
+        const auto x = kneeFunction (previous, u);
+        return x + (y - x) * blend;
+    }
 };
 
 } // namespace crest

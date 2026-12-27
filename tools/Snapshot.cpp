@@ -49,6 +49,14 @@ int main (int argc, char* argv[])
     set (crest::pid::harmonics, 30.0f);
     set (crest::pid::series,  -45.0f);
 
+    // A third argument is a saved state to open, for what the panel shows then.
+    if (argc > 3)
+    {
+        juce::MemoryBlock state;
+        juce::File (argv[3]).loadFileAsData (state);
+        processor.setStateInformation (state.getData(), (int) state.getSize());
+    }
+
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
 
     if (editor == nullptr)

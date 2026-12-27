@@ -11,6 +11,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "indiewave/PanelCheck.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/Bands.h"
 #include "dsp/ChannelEq.h"
@@ -743,6 +744,12 @@ int main()
     testMidSideCueLink();
     testSwitching();
     testRobustness();
+
+    section ("The panel shows");
+    {
+        tide::TideProcessor processor;
+        indiewave::panelcheck::run (processor, check);
+    }
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<tide::TideProcessor>(); },

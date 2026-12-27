@@ -89,6 +89,11 @@ namespace
 
                 for (size_t c = 0; c < 3; ++c)
                     pixel[c] = (juce::uint8) juce::jlimit (0, 255, juce::roundToInt (sum[c]));
+
+                // A Mac makes every picture with an alpha channel, also one
+                // asked for without. Left alone it is clear: nothing shows.
+                if (out.pixelFormat == juce::Image::ARGB)
+                    pixel[juce::PixelARGB::indexA] = 255;
             }
         }
 

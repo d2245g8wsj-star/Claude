@@ -112,6 +112,9 @@ separated by spaces. It deletes each release together with its tag.
 ## Changes
 
 ### Crest
+- **0.13.1** (test build, not released) - The panel shows again on a Mac: made
+  smaller to fit the window it had come out clear, so only the pointers and
+  figures were left. The sound is that of 0.13.0.
 - **0.13.0** (test build, not released) - Repairs in the audio path. Bias gives
   even harmonics on a linked pair too; Word 24, 20 and 16 are 24, 20 and 16 bit
   (each was one bit short); Shaped dither lowers the noise where the ear is

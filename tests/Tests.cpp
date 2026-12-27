@@ -11,6 +11,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "indiewave/PanelCheck.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/Shaper.h"
 #include "dsp/Quantizer.h"
@@ -1546,6 +1547,12 @@ int main()
     testRepairs();
     testStabilityAcrossConfigurations();
     testStateRoundTrip();
+
+    section ("The panel shows");
+    {
+        crest::CrestProcessor processor;
+        indiewave::panelcheck::run (processor, check);
+    }
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<crest::CrestProcessor>(); },

@@ -10,6 +10,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "indiewave/PanelCheck.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/Band.h"
 #include "dsp/Colour.h"
@@ -594,6 +595,12 @@ int main()
     testLatency();
     testRobustness();
     testState();
+
+    section ("The panel shows");
+    {
+        lacquer::LacquerProcessor processor;
+        indiewave::panelcheck::run (processor, check);
+    }
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<lacquer::LacquerProcessor>(); },

@@ -11,6 +11,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "indiewave/PanelCheck.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/PeakLimiter.h"
 #include "dsp/SoftClipper.h"
@@ -1233,6 +1234,12 @@ int main()
     testEditorSize();
     testState();
     testSoundVersion();
+
+    section ("The panel shows");
+    {
+        breakwater::BreakwaterProcessor processor;
+        indiewave::panelcheck::run (processor, check);
+    }
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<breakwater::BreakwaterProcessor>(); },

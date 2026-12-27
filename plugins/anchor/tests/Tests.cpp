@@ -11,6 +11,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "indiewave/PanelCheck.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/Vca.h"
 
@@ -833,6 +834,12 @@ int main()
     testState();
     testSoundVersion();
     testIronKey();
+
+    section ("The panel shows");
+    {
+        anchor::AnchorProcessor processor;
+        indiewave::panelcheck::run (processor, check);
+    }
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<anchor::AnchorProcessor>(); },

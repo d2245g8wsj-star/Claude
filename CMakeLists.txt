@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Crest VERSION 0.13.1 LANGUAGES C CXX)
+project(Crest VERSION 0.14.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,6 +59,7 @@ juce_add_binary_data(CrestPanel
     NAMESPACE   CrestPanelData
     SOURCES     resources/panel/plate_off.jpg
                 resources/panel/plate_lit.jpg
+                resources/panel/glass.jpg
                 resources/panel/figures.ttf)
 
 target_sources(Crest PRIVATE

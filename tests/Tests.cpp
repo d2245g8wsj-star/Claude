@@ -11,6 +11,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include "indiewave/PanelCheck.h"
 #include "indiewave/SessionCompat.h"
 #include "dsp/Shaper.h"
@@ -1527,6 +1528,78 @@ void testRepairs()
 
 } // namespace
 
+/** A knob looks its parameter up by name, and one that is not found turns
+    without doing anything: SC LPF did, from 0.12 to 0.13.1. */
+void testPanelControls()
+{
+    crest::CrestProcessor processor;
+    processor.setPlayConfigDetails (2, 2, 48000.0, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+
+    std::vector<juce::Slider*> knobs;
+    juce::Button* titles[2] {};
+    crest::panel::Waveform* waveform {};
+    crest::panel::Scope* scope {};
+
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& parent)
+    {
+        for (auto* c : parent.getChildren())
+        {
+            if (auto* s = dynamic_cast<juce::Slider*> (c)) knobs.push_back (s);
+            if (auto* w = dynamic_cast<crest::panel::Waveform*> (c)) waveform = w;
+            if (auto* s = dynamic_cast<crest::panel::Scope*> (c)) scope = s;
+            if (auto* b = dynamic_cast<juce::Button*> (c))
+                for (int i = 0; i < 2; ++i)
+                    if (b->getButtonText() == (i == 0 ? "WAVEFORM" : "TRANSFER")) titles[i] = b;
+            look (*c);
+        }
+    };
+    look (*editor);
+
+    check (knobs.size() == crest::layout::knobs.size(), "every knob is on the panel");
+
+    for (size_t i = 0; i < juce::jmin (knobs.size(), crest::layout::knobs.size()); ++i)
+    {
+        const juce::String id (crest::layout::knobs[i].id);
+        auto* parameter = processor.apvts.getParameter (id);
+        check (parameter != nullptr, "there is a parameter for the knob " + id);
+        if (parameter == nullptr) continue;
+
+        const auto before = parameter->getValue();
+        knobs[i]->setValue (knobs[i]->proportionOfLengthToValue (before > 0.5f ? 0.2 : 0.8), juce::sendNotificationSync);
+        check (std::abs (parameter->getValue() - before) > 0.1f, "turning " + id + " moves its parameter");
+        check (knobs[i]->getTextFromValue (knobs[i]->getValue()).startsWith (parameter->getCurrentValueAsText()),
+               id + " shows its value: " + knobs[i]->getTextFromValue (knobs[i]->getValue()));
+    }
+
+    const auto found = titles[0] != nullptr && titles[1] != nullptr && waveform != nullptr && scope != nullptr;
+    check (found, "the display has two views with a title each");
+    if (! found) return;
+
+    const auto width = waveform->getWidth(), height = scope->getHeight();
+    check (waveform->isVisible() && scope->isVisible(), "both views show in a new session");
+
+    // What a click ends in, without the wait for the message loop.
+    const auto press = [] (juce::Component& c) { c.handleCommandMessage (0x2f3f4f99); };
+
+    press (*titles[1]);
+    check (waveform->isVisible() && ! scope->isVisible() && waveform->getWidth() > width, "without the curve the waveform takes the glass");
+    press (*titles[0]);
+    check (! waveform->isVisible() && ! scope->isVisible(), "both can be hidden");
+
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    crest::CrestProcessor other;
+    other.setStateInformation (state.getData(), (int) state.getSize());
+    check (! (bool) other.apvts.state.getProperty ("showWaveform", true) && ! (bool) other.apvts.state.getProperty ("showTransfer", true),
+           "what is hidden is kept with the session");
+
+    press (*titles[1]);
+    check (scope->isVisible() && ! waveform->isVisible() && scope->getHeight() > height, "without the waveform the curve takes the glass");
+    press (*titles[0]);
+    check (waveform->isVisible() && scope->isVisible() && waveform->getWidth() == width && scope->getHeight() == height, "and both come back as they were");
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -1553,6 +1626,9 @@ int main()
         crest::CrestProcessor processor;
         indiewave::panelcheck::run (processor, check);
     }
+
+    section ("Every control on the panel reaches its parameter");
+    testPanelControls();
 
     section ("Sessions saved by released versions open unchanged");
     indiewave::compat::run ([] { return std::make_unique<crest::CrestProcessor>(); },

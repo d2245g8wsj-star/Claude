@@ -452,20 +452,124 @@ void CrestEditor::Meter::paint (juce::Graphics& g)
 
 // ---------------------------------------------------------------------------
 
+CrestEditor::Display::Title::Title (Display& d, const juce::String& name, const juce::Identifier& id, float x)
+    : juce::Button (name), setting (id), display (d)
+{
+    // Around the title on the plate, which it stands in for.
+    setBounds (juce::Rectangle<float> (x - 4.0f, layout::glass.y, 100.0f, 15.0f).toNearestInt() - juce::Point<float> (layout::glass.x, layout::glass.y).toInt());
+}
+
+void CrestEditor::Display::Title::clicked()
+{
+    display.processor.apvts.state.setProperty (setting, ! display.shows (*this), nullptr);
+    display.processor.updateHostDisplay (juce::AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
+    display.refresh();
+}
+
+void CrestEditor::Display::Title::paintButton (juce::Graphics& g, bool highlighted, bool)
+{
+    const auto shown = display.shows (*this);
+    const auto colour = shown ? panel::warm : panel::dim.withAlpha (highlighted ? 0.9f : 0.5f);
+
+    // With both views there the plate has the titles.
+    if (! (display.waveformShown && display.transferShown))
+    {
+        g.setFont (display.font);
+        g.setColour (colour);
+        g.drawSingleLineText (getButtonText(), 4, 10);
+    }
+
+    const auto lamp = juce::Rectangle<float> (4.6f, 4.6f).withCentre ({ 80.0f, 7.0f });
+    g.setColour (highlighted ? panel::warm : shown ? panel::amber : colour);
+
+    if (shown) g.fillEllipse (lamp);
+    else       g.drawEllipse (lamp, 0.9f);
+}
+
+CrestEditor::Display::Display (CrestProcessor& p)
+    : processor (p),
+      font (juce::FontOptions (juce::Typeface::createSystemTypefaceFor (CrestPanelData::figures_ttf,
+                                                                        CrestPanelData::figures_ttfSize))),
+      glass (juce::ImageCache::getFromMemory (CrestPanelData::glass_jpg, CrestPanelData::glass_jpgSize)),
+      waveform (p.waveform),
+      scope (p.apvts, p.meters, p.displayKnee),
+      waveformTitle (*this, "WAVEFORM", "showWaveform", layout::waveform.x),
+      transferTitle (*this, "TRANSFER", "showTransfer", layout::transfer.x)
+{
+    font = font.withPointHeight (9.0f).withExtraKerningFactor (0.1f);
+
+    setInterceptsMouseClicks (false, true);
+    setBounds (rectangle (layout::glass).toNearestInt());
+
+    for (auto* c : std::initializer_list<juce::Component*> { &waveform, &scope, &waveformTitle, &transferTitle })
+        addAndMakeVisible (c);
+
+    waveformShown = ! shows (waveformTitle);      // so that the first look places everything
+    refresh();
+}
+
+bool CrestEditor::Display::shows (const Title& title) const
+{
+    return processor.apvts.state.getProperty (title.setting, true);
+}
+
+/** The setting is part of the session, so a session opened now can change it. */
+void CrestEditor::Display::refresh()
+{
+    const auto wave = shows (waveformTitle), curve = shows (transferTitle);
+
+    if (wave == waveformShown && curve == transferShown)
+        return;
+
+    waveformShown = wave;
+    transferShown = curve;
+
+    const auto place = [this] (const layout::Box& b) { return rectangle (b).toNearestInt() - getPosition(); };
+    waveform.setBounds (place (curve ? layout::waveform : layout::waveformAlone));
+    scope   .setBounds (place (wave  ? layout::transfer : layout::transferAlone).expanded (3));
+    waveform.setVisible (wave);
+    scope   .setVisible (curve);
+
+    waveformTitle.setTooltip (wave  ? "Hide the waveform" : "Show the waveform");
+    transferTitle.setTooltip (curve ? "Hide the transfer curve" : "Show the transfer curve");
+    repaint();
+}
+
+void CrestEditor::Display::paint (juce::Graphics& g)
+{
+    if (waveformShown && transferShown)
+        return;
+
+    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+    g.drawImage (glass, getLocalBounds().toFloat());
+
+    const auto grid = [&] (const layout::Box& box, int columns, int rows, float opacity)
+    {
+        const auto b = rectangle (box) - getPosition().toFloat();
+        g.setColour (panel::dim.withAlpha (opacity));
+
+        for (int i = 0; i <= columns; ++i)
+            g.fillRect (b.getX() + b.getWidth() * (float) i / (float) columns - 0.3f, b.getY(), 0.6f, b.getHeight());
+        for (int i = 0; i <= rows; ++i)
+            g.fillRect (b.getX(), b.getY() + b.getHeight() * (float) i / (float) rows - 0.3f, b.getWidth(), 0.6f);
+    };
+
+    if (waveformShown) grid (layout::waveformAlone, 12, 4, 0.13f);
+    if (transferShown) grid (layout::transferAlone, 4, 4, 0.22f);
+}
+
+// ---------------------------------------------------------------------------
+
 CrestEditor::Face::Face (CrestProcessor& p)
     : processor (p),
       meter (p, plates),
       sound (p),
-      waveform (p.waveform),
-      scope (p.apvts, p.meters, p.displayKnee)
+      display (p)
 {
     setOpaque (true);
     addAndMakeVisible (meter);
 
-    waveform.setBounds (rectangle (layout::waveform).toNearestInt());
-    addAndMakeVisible (waveform);
-    scope.setBounds (rectangle (layout::transfer).expanded (3.0f).toNearestInt());
-    addAndMakeVisible (scope);
+    addAndMakeVisible (display);
 
     for (const auto& k : layout::knobs)
     {
@@ -496,6 +600,7 @@ void CrestEditor::Face::refresh()
 {
     meter.refresh();
     sound.refresh();
+    display.refresh();
 
     if (plates.settle())
         repaint();

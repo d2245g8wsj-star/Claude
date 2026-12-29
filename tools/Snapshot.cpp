@@ -57,6 +57,11 @@ int main (int argc, char* argv[])
         processor.setStateInformation (state.getData(), (int) state.getSize());
     }
 
+    // Views to leave out, for what the display shows without them.
+    for (const auto* view : { "showWaveform", "showTransfer" })
+        if (juce::SystemStats::getEnvironmentVariable (view, "1") == "0")
+            processor.apvts.state.setProperty (view, false, nullptr);
+
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
 
     if (editor == nullptr)

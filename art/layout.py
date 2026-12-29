@@ -78,7 +78,7 @@ KNOBS = [
     knob("colour", 1030, 362, 23, 35, 0, 100, "COLOUR", [(0, "0"), (100, "100")]),
     knob("harmonics", 1124, 362, 23, 25, 0, 100, "HARMONICS", [(0, "0"), (100, "100")]),
     knob("series", 1225, 362, 23, 20, -100, 100, "SERIES", [(-100, "EVEN"), (100, "ODD")]),
-    knob("sidechain", 1078, 465, 23, 180, 15, 800, "SC LPF", [(15, "OFF"), (800, "800")]),
+    knob("sclpf", 1078, 465, 23, 180, 15, 800, "SC LPF", [(15, "OFF"), (800, "800")]),
     knob("mix", 1176, 465, 23, 100, 0, 100, "MIX", [(0, "0"), (100, "100")]),
     knob("ceiling", 1360, 408, 46, -0.3, -24, 0, "CEILING", [(-24, "−24"), (-12, "−12"), (0, "0")], 25),
     knob("output", 1490, 408, 46, 0, -24, 12, "OUTPUT", [(-24, "−24"), (0, "0"), (12, "+12")], 37),
@@ -101,6 +101,14 @@ HEADINGS = [(80, 336, "OVERSAMPLING"), (430, 634, "WORD"), (728, 928, "DITHER")]
 
 SCREWS = [(36, 66), (36, H - 66), (W - 36, 66), (W - 36, H - 66)]
 LAMP = (176, 238)
+
+# The two views behind the display's glass, side by side; one alone takes the whole of it.
+GLASS = rect(SCREEN["x"] + 10, SCREEN["y"] + 11, SCREEN["x"] + SCREEN["w"] - 10, SCREEN["y"] + SCREEN["h"] - 10, 0)
+_y, _h = SCREEN["y"] + 34, SCREEN["h"] - 48
+WAVE = rect(SCREEN["x"] + 14, _y, SCREEN["x"] + 246, _y + _h, 0)
+CURVE = rect(SCREEN["x"] + 264, _y + (_h - 138) / 2, SCREEN["x"] + 402, _y + (_h + 138) / 2, 0)
+WAVE_ALONE = rect(SCREEN["x"] + 14, _y, SCREEN["x"] + SCREEN["w"] - 14, _y + _h, 0)
+CURVE_ALONE = rect(SCREEN["x"] + (SCREEN["w"] - _h) / 2, _y, SCREEN["x"] + (SCREEN["w"] + _h) / 2, _y + _h, 0)
 
 if __name__ == "__main__":
     data = dict(W=W, H=H, meter=METER, screen=SCREEN, pockets=POCKETS, rows=ROWS, segments=segments(), knobs=KNOBS,
@@ -149,8 +157,9 @@ inline constexpr std::array<Box, {len(ROWS)}> rows {{{{   // in left, in right, 
 }}}};
 
 inline constexpr Box meter {area(METER)}, screen {area(SCREEN)};
-inline constexpr Box waveform {{ {f(SCREEN["x"] + 14)}, {f(SCREEN["y"] + 34)}, 232.00f, {f(SCREEN["h"] - 48)} }};
-inline constexpr Box transfer {{ {f(SCREEN["x"] + 264)}, {f(SCREEN["y"] + 34 + (SCREEN["h"] - 48 - 138) / 2)}, 138.00f, 138.00f }};
+inline constexpr Box glass {area(GLASS)};
+inline constexpr Box waveform {area(WAVE)}, waveformAlone {area(WAVE_ALONE)};
+inline constexpr Box transfer {area(CURVE)}, transferAlone {area(CURVE_ALONE)};
 inline constexpr Box lamp {{ {f(LAMP[0] - 14)}, {f(LAMP[1] - 14)}, 28.00f, 28.00f }};
 
 }} // namespace crest::layout

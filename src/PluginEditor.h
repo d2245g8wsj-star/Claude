@@ -124,6 +124,43 @@ private:
         juce::String latency, version, shown;
     };
 
+    /** What is behind the display's glass: the waveform and the transfer curve.
+        A click on a title hides that view, and the other takes the whole of the
+        glass. With both there, the grids and titles are those of the plate. */
+    class Display final : public juce::Component
+    {
+    public:
+        explicit Display (CrestProcessor&);
+
+        void paint (juce::Graphics&) override;
+        void refresh();
+
+    private:
+        class Title final : public juce::Button
+        {
+        public:
+            Title (Display&, const juce::String& name, const juce::Identifier& setting, float x);
+
+            void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+            void clicked() override;
+
+            const juce::Identifier setting;
+
+        private:
+            Display& display;
+        };
+
+        bool shows (const Title&) const;
+
+        CrestProcessor& processor;
+        juce::Font font;
+        juce::Image glass;
+        panel::Waveform waveform;
+        panel::Scope scope;
+        Title waveformTitle, transferTitle;
+        bool waveformShown { true }, transferShown { true };
+    };
+
     class Face final : public juce::Component
     {
     public:
@@ -138,8 +175,7 @@ private:
         std::vector<std::unique_ptr<juce::Component>> controls;
         Meter meter;
         SoundKey sound;
-        panel::Waveform waveform;
-        panel::Scope scope;
+        Display display;
         bool powered { true };
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Face)

@@ -112,6 +112,11 @@ separated by spaces. It deletes each release together with its tag.
 ## Changes
 
 ### Crest
+- **0.14.0** (test build, not released) - The SC LPF knob works again: since
+  0.12.0 it was not connected to its parameter, so it turned without doing
+  anything and showed no frequency. A click on WAVEFORM or TRANSFER in the
+  display hides that view and gives the other the whole of the glass; the choice
+  is kept with the session. The sound is that of 0.13.1.
 - **0.13.1** (test build, not released) - The panel shows again on a Mac: made
   smaller to fit the window it had come out clear, so only the pointers and
   figures were left. The sound is that of 0.13.0.

@@ -23,7 +23,7 @@ inline constexpr std::array<Knob, 12> knobs {{
     { "colour", 1030.00f, 362.00f, 23.00f, 135.00f },
     { "harmonics", 1124.00f, 362.00f, 23.00f, 135.00f },
     { "series", 1225.00f, 362.00f, 23.00f, 135.00f },
-    { "sidechain", 1078.00f, 465.00f, 23.00f, 135.00f },
+    { "sclpf", 1078.00f, 465.00f, 23.00f, 135.00f },
     { "mix", 1176.00f, 465.00f, 23.00f, 135.00f },
     { "ceiling", 1360.00f, 408.00f, 46.00f, 135.00f },
     { "output", 1490.00f, 408.00f, 46.00f, 135.00f }
@@ -62,8 +62,9 @@ inline constexpr std::array<Box, 5> rows {{   // in left, in right, out left, ou
 }};
 
 inline constexpr Box meter { 290.00f, 44.00f, 1270.00f, 218.00f }, screen { 548.00f, 290.00f, 416.00f, 242.00f };
-inline constexpr Box waveform { 562.00f, 324.00f, 232.00f, 194.00f };
-inline constexpr Box transfer { 812.00f, 352.00f, 138.00f, 138.00f };
+inline constexpr Box glass { 558.00f, 301.00f, 396.00f, 221.00f };
+inline constexpr Box waveform { 562.00f, 324.00f, 232.00f, 194.00f }, waveformAlone { 562.00f, 324.00f, 388.00f, 194.00f };
+inline constexpr Box transfer { 812.00f, 352.00f, 138.00f, 138.00f }, transferAlone { 659.00f, 324.00f, 194.00f, 194.00f };
 inline constexpr Box lamp { 162.00f, 224.00f, 28.00f, 28.00f };
 
 } // namespace crest::layout
